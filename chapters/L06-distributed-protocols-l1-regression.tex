@@ -1,0 +1,553 @@
+\section{Distributed Low Rank Approximation Protocols and \texorpdfstring{$\ell_1$}{l1} Regression}
+\label{chap:L06}
+\chaptersource{Lecture~6, October 15, 2020, by David P.~Woodruff. Compiled
+from the scribe notes of Jeffrey Chen (both halves), and from the lecture
+slides. A few short passages marked as added are filled in from the lecture
+slides or supply missing steps.}
+
+\subsection{The \texorpdfstring{\cite{boutsidis2016optimal}}{[BWZ16]} protocol}
+\label{L06:sec:bwz}
+
+Recall the setting of \cref{chap:L05}: in the coordinator model, a
+coordinator has two-way communication with $s$ servers; server $t \in [s]$
+holds $A^t \in \R^{n \times d}$, and $A = \sum_{t=1}^s A^t$. The goal is for
+every server to output a common rank-$k$ projection $P \in \R^{d \times d}$
+such that $\norm{A - AP}_F \le (1 + \eps) \norm{A - A_k}_F$, where $A_k$ is a
+best rank-$k$ approximation of $A$. The \cite{feldman2020turning} and \cite{kannan2014principal} protocols achieve
+this with $O(skd/\eps)$ communication; we would like to improve this to
+$O(skd) + \poly(sk/\eps)$, which the \cite{boutsidis2016optimal} protocol achieves. Its analysis
+uses projection-cost preserving (PCP) sketches \cite{cohen2014dimensionality}.
+
+\begin{theorem}[{\cite{cohen2014dimensionality}}]
+\label{L06:thm:pcp}
+Let $A$ be an $n \times d$ matrix, and let $S$ be a random $(k/\eps^2)
+\times n$ matrix\added{, drawn from the distribution of \cite{cohen2014dimensionality}}. Then
+\added{with constant probability} there exists a scalar $c \ge 0$ such that
+for all $k$-dimensional projection matrices $P$,
+\begin{equation}
+\label{L06:eq:pcp}
+  \norm{A(I - P)}_F^2 \le \norm{SA(I - P)}_F^2 + c
+  \le (1 + \eps) \norm{A(I - P)}_F^2.
+\end{equation}
+\end{theorem}
+
+We omit the proof of this theorem; see \cite{cohen2014dimensionality}. To see what it implies,
+let $\tilde P$ be the $k$-dimensional projection for which $I - \tilde P$
+minimizes $\norm{SA(I - P)}_F^2$, and let $P^*$ be the one for which $I - P^*$
+minimizes $\norm{A(I - P)}_F^2$. Then
+\begin{equation}
+\label{L06:eq:pcp-cons}
+  \norm{A(I - \tilde P)}_F^2
+  \le \norm{SA(I - \tilde P)}_F^2 + c
+  \le \norm{SA(I - P^*)}_F^2 + c
+  \le (1 + \eps) \norm{A(I - P^*)}_F^2.
+\end{equation}
+Note that $[SA]_k = SA \tilde P$ and $A_k = AP^*$, where $[SA]_k$ is a best
+rank-$k$ approximation of $SA$. So \eqref{L06:eq:pcp-cons} states that
+$\norm{A(I - \tilde P)}_F^2 \le (1 + \eps) \norm{A - A_k}_F^2$. Then
+\begin{equation}
+\label{L06:eq:sa-cost}
+  \norm{SA - [SA]_k}_F^2 + c
+  = \norm{SA(I - \tilde P)}_F^2 + c
+  \le (1 + \eps) \norm{A(I - \tilde P)}_F^2
+  \le (1 + O(\eps)) \norm{A - A_k}_F^2.
+\end{equation}
+
+The protocol from \cref{chap:L05} is \cref{L06:alg:bwz}.
+
+\begin{algorithm}[htbp]
+\caption{The \cite{boutsidis2016optimal} protocol}
+\label{L06:alg:bwz}
+\begin{algorithmic}[1]
+  \State Let $S$ be a $(k/\eps^2) \times n$ projection-cost preserving
+    sketch.
+  \State Let $T$ be a $d \times (k/\eps^2)$ projection-cost preserving sketch.
+    (Every server can have the same $S$ and $T$ by receiving the same small
+    pseudorandom seed from the coordinator.)
+  \State Server $t$ sends the matrix $SA^t T$ to the coordinator.
+  \State The coordinator sends the matrix $SAT = \sum_{t=1}^s SA^t T$ to every
+    server.
+  \State Every server computes the $(k/\eps^2) \times k$ matrix $U$ of the top
+    $k$ left singular vectors of $SAT$. (Since $SAT$ is a small $(k/\eps^2)
+    \times (k/\eps^2)$ matrix, computing its SVD is cheap.)
+  \State Server $t$ sends the matrix $U^\top SA^t$ to the coordinator.
+  \State The coordinator returns the matrix $U^\top SA = \sum_{t=1}^s U^\top
+    SA^t$ as the output. The projection $P$ projects onto the row span of
+    $U^\top SA$.
+\end{algorithmic}
+\end{algorithm}
+
+In step~6, each $U^\top SA^t$ is a $k \times d$ matrix, so the $s$ servers
+together send $O(skd)$ words. In \cite{kannan2014principal} the servers sent the matrices $SA^t$,
+which are $(k/\eps) \times d$, for a cost of $O(skd/\eps)$; so we saved a
+factor of $1/\eps$. In total, this two-round protocol uses $s \cdot
+\poly(k/\eps) + O(skd)$ words of communication: $s \cdot \poly(k/\eps)$ in
+the first round and $O(skd)$ in the second.
+
+\subsubsection{Intuition}
+\label{L06:sec:intuition}
+
+Before proving correctness, we develop some intuition. Intuitively, $U$
+looks like the top $k$ left singular vectors of $SA$. This is because we can
+think of $T$ as a PCP sketch for $SA$ on the right: by \eqref{L06:eq:pcp}
+\added{(applied to the matrix $(SA)^\top$ and the sketch $T^\top$)}, there is
+a scalar $c' \ge 0$ such that for every rank-$k$ projection $\Pi \in
+\R^{(k/\eps^2) \times (k/\eps^2)}$, acting on the left,
+\begin{equation}
+\label{L06:eq:pcp-T}
+  \norm{(I - \Pi) SA}_F^2 \le \norm{(I - \Pi) SAT}_F^2 + c'
+  \le (1 + \eps) \norm{(I - \Pi) SA}_F^2.
+\end{equation}
+Since $U$ contains the top $k$ left singular vectors of $SAT$, the rank-$k$
+projection that minimizes $\norm{(I - \Pi) SAT}_F^2$ is $\Pi = UU^\top$, the
+projection onto the columns of $U$. Plugging this $\Pi$ into the analogue of
+\eqref{L06:eq:pcp-cons} for $T$, we get
+\[
+  \norm{(I - UU^\top) SA}_F^2 \le (1 + \eps) \norm{[SA]_k - SA}_F^2.
+\]
+So projecting onto $U$ gives a good approximation to the best rank-$k$
+approximation of $SA$, which is given by the top $k$ left singular vectors of
+$SA$.
+
+Let $SA = U' \Sigma' V'^\top$ be the SVD of $SA$, and let $U'_k$ consist of
+the top $k$ left singular vectors of $SA$. Then $U_k'^\top U' \Sigma'
+V'^\top = \Sigma'_k V_k'^\top$ consists of the top $k$ right singular vectors
+of $SA$, scaled by the corresponding singular values. Therefore $U^\top SA$
+(with $U$ the top $k$ left singular vectors of $SAT$) looks like the top $k$
+right singular vectors of $SA$, scaled by its singular values, and the
+coordinator outputs the rows of $U^\top SA$ to project onto. Now, the
+rank-$k$ projection $\tilde P$ that minimizes $\norm{SA(I - P)}_F^2$ is the
+projection onto the top $k$ right singular vectors of $SA$, that is, $\tilde
+P = V'_k V_k'^\top$. By \eqref{L06:eq:pcp-cons}, $\norm{A(I - \tilde P)}_F^2
+\le (1 + \eps) \norm{A(I - P^*)}_F^2$, so $\tilde P$ is a good approximation
+to the optimal projection $P^*$. Since $U^\top SA$ looks like the top $k$
+right singular vectors of $SA$, we should intuitively project onto the rows of
+$U^\top SA$ to get a good answer. We now formalize this intuition.
+
+\subsubsection{Correctness}
+\label{L06:sec:bwz-proof}
+
+\begin{theorem}
+\label{L06:thm:bwz}
+Suppose $S$ satisfies \eqref{L06:eq:pcp} for $A$ and $T$ satisfies
+\eqref{L06:eq:pcp-T}. Let the columns of $W \in \R^{d \times k}$ be an
+orthonormal basis for the row span of $U^\top SA$ (we also write $W$ for this
+subspace), and let $P = WW^\top$ be the projection onto $W$. Then
+\[
+  \norm{A - AP}_F^2 \le (1 + O(\eps)) \norm{A - A_k}_F^2.
+\]
+\end{theorem}
+
+\begin{proof}
+Recall that $T$ is a PCP sketch for $SA$, as in \eqref{L06:eq:pcp-T}. Let
+$\tilde \Pi = \argmin_{\text{rank-}k\ \Pi} \norm{(I - \Pi) SAT}_F^2$. By the
+analogue of \eqref{L06:eq:pcp-cons} for $T$, $\norm{(I - \tilde \Pi)
+SA}_F^2 \le (1 + \eps) \norm{SA - [SA]_k}_F^2$. We showed above that the
+optimal $\tilde \Pi$ for $SAT$ is $UU^\top$, so
+\[
+  \norm{SA - UU^\top SA}_F^2 \le (1 + \eps) \norm{SA - [SA]_k}_F^2.
+\]
+
+Next we show $\norm{SA - SAP}_F^2 \le \norm{SA - UU^\top SA}_F^2$. The rows of
+$UU^\top SA$ are linear combinations of the rows of $U^\top SA$, so they lie
+in $W$; the rows of $SAP$ also lie in $W$, because $P$ projects onto $W$.
+Since $SAP$ projects each row of $SA$ onto $W$, while $UU^\top SA$ only puts
+it somewhere in $W$, each row of $SAP$ is at least as close to the
+corresponding row of $SA$ as the row of $UU^\top SA$ is. Hence $\norm{SA -
+SAP}_F^2 \le \norm{SA - UU^\top SA}_F^2$. Putting the two inequalities
+together,
+\begin{equation}
+\label{L06:eq:bwz-star}
+  \norm{SA - SAP}_F^2 \le (1 + \eps) \norm{SA - [SA]_k}_F^2.
+\end{equation}
+
+Recall that $S$ is a PCP sketch for $A$. By \eqref{L06:eq:pcp}, there is a
+scalar $c \ge 0$ such that for all $k$-dimensional projection matrices $Q$,
+\[
+  \norm{A - AQ}_F^2 \le \norm{SA - SAQ}_F^2 + c \le (1 + \eps) \norm{A -
+  AQ}_F^2.
+\]
+To complete the proof, add $c$ to both sides of \eqref{L06:eq:bwz-star}:
+\[
+  \norm{SA - SAP}_F^2 + c \le (1 + \eps) \norm{SA - [SA]_k}_F^2 + c.
+\]
+Since $S$ is a PCP sketch for $A$, the left side is at least $\norm{A(I -
+P)}_F^2$. On the right side,
+\[
+  (1 + \eps) \norm{SA - [SA]_k}_F^2 + c
+  \le (1 + \eps) \bigl( \norm{SA - [SA]_k}_F^2 + c \bigr)
+  \le (1 + \eps)(1 + \eps) \norm{A - A_k}_F^2.
+\]
+\added{For the last step, note that $\norm{SA - [SA]_k}_F^2 \le \norm{SA -
+SAP^*}_F^2$, since $SAP^*$ has rank at most $k$. By the PCP property with $Q
+= P^*$, we also have $\norm{SA - SAP^*}_F^2 + c \le (1 + \eps) \norm{A -
+AP^*}_F^2 = (1 + \eps) \norm{A - A_k}_F^2$.} Putting these together,
+\[
+  \norm{A - AP}_F^2 \le (1 + O(\eps)) \norm{A - A_k}_F^2. \qedhere
+\]
+\end{proof}
+
+\subsubsection{Conclusion and open problems}
+\label{L06:sec:conclusion}
+
+To summarize, the \cite{boutsidis2016optimal} protocol achieves the optimal $O(sdk) +
+\poly(sk/\eps)$ communication for low rank approximation in the arbitrary
+partition model. We did not resolve the bit complexity: in the protocol, the
+servers send the matrices $U^\top SA^t$. If $A$ has bounded bit complexity,
+then so does $SA^t$, but $U^\top$ may not. It turns out that the bit
+complexity of $U$ can be reduced by adding noise, though we will not go into
+detail. The computations done by the coordinator and the servers can be done
+in input sparsity time. The protocol uses $2$ rounds, which is optimal for the
+$O(sdk)$ bound, since with $1$ round there is a lower bound of
+$\Omega(sdk/\eps)$ on the communication.
+
+There are many open problems about the communication complexity of
+optimization problems.
+\begin{itemize}
+  \item Two servers hold $n \times n$ matrices $A$ and $B$, and want to find
+    the rank of $A + B$. The only known bounds are an upper bound of $O(n^2)$
+    and a lower bound of $\Omega(n)$.
+  \item For linear programming, each server has a set of constraints
+    $\inner{A_{i,*}}{x} \le b_i$, and the servers want to find $\min_x c^\top x$
+    subject to $Ax \le b$ and $x \ge 0$. If $A$ is an $n \times d$ matrix,
+    meaning there are $n$ constraints and $d$ variables, the only known bounds
+    are $O(sd^3)$ and $\Omega(d^2 + sd)$.
+  \item Many servers each hold a subset of the edges of a graph. Can they
+    answer graph questions, such as finding a matching or a vertex cover,
+    without sending all the edges to the coordinator?
+\end{itemize}
+
+\subsection{\texorpdfstring{$\ell_1$}{l1} regression}
+\label{L06:sec:l1}
+
+We now consider $\ell_1$ regression\added{, also called the method of least
+absolute deviations}: we want to find an $x^*$ that minimizes
+\[
+  \norm{Ax - b}_1 = \sum_i \abs{b_i - \inner{A_{i,*}}{x}}.
+\]
+The $\ell_1$ cost is less sensitive to outliers than least squares, since
+the differences between $b$ and $Ax$ are not squared. If $A \in \R^{n \times
+d}$, then $\ell_1$ regression can be solved exactly by linear programming (LP)
+in $\poly(nd)$ time.
+
+We can formulate $\ell_1$ regression as an LP by introducing variables
+$\alpha^+, \alpha^- \in \R^n$ and solving
+\[
+  \min_{x, \alpha^+, \alpha^-} \1^\top (\alpha^+ + \alpha^-)
+  \quad \text{subject to} \quad
+  \begin{cases}
+    Ax + \alpha^+ - \alpha^- = b, \\
+    \alpha^+, \alpha^- \ge 0.
+  \end{cases}
+\]
+The objective is the sum of the entries of $\alpha^+ + \alpha^-$. In an
+optimal solution, for each index $i$ at most one of $\alpha^+_i$ and
+$\alpha^-_i$ is nonzero: if both were positive, we could subtract the smaller
+value from both and still satisfy the constraints at a lower cost. Hence the
+optimal cost of this LP is $\min_x \norm{Ax - b}_1$, and the minimizing $x$
+is $x^*$. There are $d$ variables in $x$, $2n$ variables in $\alpha^+$ and
+$\alpha^-$, and $n$ equality constraints, so the LP can be solved in
+$\poly(nd)$ time. Since $n$ can be much larger than $d$, we want to improve
+this time by sketching.
+
+\subsection{Well-conditioned bases}
+\label{L06:sec:wcb}
+
+\added{Throughout, we assume that $A \in \R^{n \times d}$ has full column rank
+$d$, so that the matrices $W$ below are invertible.}
+
+For an $n \times d$ matrix $A$, we can always find an $n \times d$ matrix $U$
+with orthonormal columns such that $A = UW$ and $\norm{Ux}_2 = \norm{x}_2$ for
+all $x$; for example, write the SVD as $A = U (\Sigma V^\top)$. We want to
+find a different matrix $U$ such that $A = UW$ and $\norm{Ux}_1 \approx
+\norm{x}_1$ for all $x$. Multiplying $A$ on the right by an invertible
+change-of-basis matrix does not change its column span, so the question is
+equivalent to finding an invertible $d \times d$ matrix $W$ such that $U =
+AW^{-1}$ preserves $\ell_1$ norms. The precise requirement is the following.
+
+\begin{definition}[Well-conditioned basis]
+\label{L06:def:wcb}
+A matrix $U$ with $A = UW$ is a \emph{well-conditioned basis} for $A$ if for
+all $x \in \R^d$,
+\[
+  \norm{x}_1 / \poly(d) \le \norm{Ux}_1 \le \poly(d) \norm{x}_1.
+\]
+\end{definition}
+
+One inequality relating the $\ell_1$ and $\ell_2$ norms is
+\begin{equation}
+\label{L06:eq:l1l2}
+  \norm{x}_2 \le \norm{x}_1 \le \sqrt{n} \norm{x}_2
+  \qquad \text{for all } x \in \R^n.
+\end{equation}
+For the first inequality,
+\[
+  \norm{x}_2 = \sqrt{\sum_{i=1}^n x_i^2}
+  \le \sum_{i=1}^n \sqrt{x_i^2} = \sum_{i=1}^n \abs{x_i} = \norm{x}_1,
+\]
+and for the second,
+\[
+  \norm{x}_1 = \sum_{i=1}^n \abs{x_i} = \sum_{i=1}^n \abs{x_i} \cdot 1
+  \le \sqrt{\sum_{i=1}^n \abs{x_i}^2} \sqrt{\sum_{i=1}^n 1^2}
+  = \sqrt{n} \norm{x}_2,
+\]
+where the inequality is the Cauchy--Schwarz inequality.
+
+Consider what happens if we simply let $U$ have orthonormal columns spanning
+the column span of $A$. Then, using \eqref{L06:eq:l1l2} in $\R^n$ and in
+$\R^d$,
+\[
+  \norm{Ux}_1 \le \sqrt{n} \norm{Ux}_2 = \sqrt{n} \norm{x}_2 \le \sqrt{n}
+  \norm{x}_1
+  \quad \text{and} \quad
+  \norm{Ux}_1 \ge \norm{Ux}_2 = \norm{x}_2 \ge \frac{1}{\sqrt{d}}
+  \norm{x}_1.
+\]
+Together, $\frac{1}{\sqrt{d}} \norm{x}_1 \le \norm{Ux}_1 \le \sqrt{n}
+\norm{x}_1$, or $\norm{x}_1 \le \norm{\sqrt{d}\, Ux}_1 \le \sqrt{nd}
+\norm{x}_1$. This is undesirable, because the approximation is off by a
+factor that depends on $\sqrt{n}$, which can be large.
+
+\subsubsection{The \texorpdfstring{$(Q,1)$}{(Q,1)} norm}
+\label{L06:sec:q1-norm}
+
+Let $A = QW$ for any matrix $Q$ with full column rank, and define
+$\norm{z}_{Q,1} = \norm{Qz}_1$. We show that $\norm{\cdot}_{Q,1}$ is a norm:
+\begin{itemize}
+  \item $\norm{z}_{Q,1} = 0$ if and only if $z = 0$: indeed, $\norm{z}_{Q,1} =
+    \norm{Qz}_1 = 0$ if and only if $Qz = 0$, which holds if and only if $z =
+    0$, since $Q$ has full column rank.
+  \item $\norm{\lambda z}_{Q,1} = \abs{\lambda} \norm{z}_{Q,1}$ for all scalars
+    $\lambda$: indeed, $\norm{\lambda z}_{Q,1} = \norm{\lambda Qz}_1 =
+    \abs{\lambda} \norm{Qz}_1 = \abs{\lambda} \norm{z}_{Q,1}$.
+  \item $\norm{y + z}_{Q,1} \le \norm{y}_{Q,1} + \norm{z}_{Q,1}$ for all $y,
+    z$: indeed, $\norm{y + z}_{Q,1} = \norm{Q(y + z)}_1 \le \norm{Qy}_1 +
+    \norm{Qz}_1 = \norm{y}_{Q,1} + \norm{z}_{Q,1}$.
+\end{itemize}
+
+Let $C = \{z \in \R^d : \norm{z}_{Q,1} \le 1\}$ be the unit ball of
+$\norm{\cdot}_{Q,1}$. We claim that $C$ is a convex set that is symmetric
+about the origin. For convexity, let $y, z \in C$. Any point on the segment
+between them can be written as $\lambda y + (1 - \lambda) z$ for some $\lambda
+\in [0, 1]$, and by the properties of norms,
+\[
+  \norm{\lambda y + (1 - \lambda) z}_{Q,1}
+  \le \lambda \norm{y}_{Q,1} + (1 - \lambda) \norm{z}_{Q,1}
+  \le \lambda \cdot 1 + (1 - \lambda) \cdot 1 = 1.
+\]
+So every point on the segment between $y$ and $z$ lies in $C$. For symmetry,
+if $z \in C$, then $\norm{-z}_{Q,1} = \norm{Q(-z)}_1 = \norm{Qz}_1 =
+\norm{z}_{Q,1} \le 1$, so $-z \in C$ as well.
+
+\begin{theorem}[L\"owner--John]
+\label{L06:thm:john}
+Let $C \subseteq \R^d$ be a convex set that is symmetric about the origin
+\added{(and is compact with nonempty interior)}. Then there is an ellipsoid
+$E = \{z \in \R^d : z^\top F z \le 1\}$, where $F = G^\top G$ for some matrix
+$G$, such that $E \subseteq C \subseteq \sqrt{d} E$.
+\end{theorem}
+
+\added{The unit ball $C$ of $\norm{\cdot}_{Q,1}$ satisfies these conditions,
+because $\norm{\cdot}_{Q,1}$ is a norm on $\R^d$. Since $E$ is bounded, $F$ is
+positive definite, so we may take $G$ to be an invertible $d \times d$ matrix
+(for example $G = F^{1/2}$).} By this theorem, for all $z \in
+\R^d$,
+\begin{equation}
+\label{L06:eq:john-norm}
+  \frac{1}{\sqrt{d}} (z^\top F z)^{1/2} \le \norm{z}_{Q,1}
+  \le (z^\top F z)^{1/2}.
+\end{equation}
+\added{To see this, note that if $z^\top F z \le 1$, then $z \in E \subseteq
+C$, so $\norm{z}_{Q,1} \le 1$. Since both sides scale linearly under $z
+\mapsto \lambda z$, we get $\norm{z}_{Q,1} \le (z^\top F z)^{1/2}$ for all
+$z$. Similarly, if $\norm{z}_{Q,1} \le 1$, then $z \in C \subseteq \sqrt{d} E$, so
+$z^\top F z \le d$, which gives $(z^\top F z)^{1/2} \le \sqrt{d}
+\norm{z}_{Q,1}$ for all $z$.}
+
+Define $U = QG^{-1}$, where $A = QW$ with $Q$ of full column rank, and $F =
+G^\top G$ comes from \cref{L06:thm:john}. Note that $A = QW = QG^{-1} GW =
+U (GW)$. Let $z = G^{-1} x$. Then $\norm{Ux}_1 = \norm{QG^{-1} x}_1 =
+\norm{Qz}_1 = \norm{z}_{Q,1}$, and
+\[
+  (z^\top F z)^{1/2} = \bigl( x^\top (G^{-1})^\top G^\top G G^{-1} x
+  \bigr)^{1/2} = (x^\top x)^{1/2} = \norm{x}_2.
+\]
+By \eqref{L06:eq:john-norm}, $\frac{1}{\sqrt{d}} \norm{x}_2 \le \norm{Ux}_1
+\le \norm{x}_2$. Applying \eqref{L06:eq:l1l2} in $\R^d$,
+\[
+  \frac{\norm{x}_1}{d} \le \frac{\norm{x}_2}{\sqrt{d}} \le \norm{Ux}_1 \le
+  \norm{x}_2 \le \norm{x}_1,
+\]
+or equivalently
+\[
+  \norm{x}_1 \le \norm{dUx}_1 \le d \norm{x}_1.
+\]
+So our chosen $U$, rescaled to $dU$, preserves $\ell_1$ norms up to a factor
+of $d$, which does not depend on $n$. \added{Here $A = (dU)(GW/d)$. In
+terms of $\norm{x}_2$, the rescaled basis $\sqrt{d}\, U$ satisfies
+$\norm{x}_2 \le \norm{\sqrt{d}\, Ux}_1 \le \sqrt{d} \norm{x}_2$.}
+
+\subsection{A net for the \texorpdfstring{$\ell_1$}{l1} ball}
+\label{L06:sec:net}
+
+We revisit the idea of a net from \cref{chap:L01}, now with the $\ell_1$
+norm. Consider the set $B = \{x \in \R^d : \norm{x}_1 = 1\}$ (the boundary of
+the unit $\ell_1$-ball). A subset $N \subseteq B$ is a \emph{$\gamma$-net} if
+for every $x \in B$ there is a $y \in N$ such that $\norm{x - y}_1 \le
+\gamma$. We can find a net $N$ greedily: while there is a point $x \in B$ at
+distance greater than $\gamma$ from every point of $N$, add $x$ to $N$. By
+the triangle inequality, the $\ell_1$-ball of radius $\gamma/2$ around every
+point of $N$ is contained in the $\ell_1$-ball of radius $1 + \gamma/2$
+around $0$. All of these balls are disjoint: if two of them intersected,
+their centers would be at distance at most $\gamma/2 + \gamma/2 = \gamma$,
+so the greedy algorithm would not have added the later one to the net.
+\added{The ratio of the volumes of similar $d$-dimensional polytopes is the
+$d$-th power of the ratio of their radii.} This means
+\[
+  \abs{N}
+  \le \frac{\mathrm{Vol}(\ell_1\text{-ball of radius } 1 + \gamma/2)}
+           {\mathrm{Vol}(\ell_1\text{-ball of radius } \gamma/2)}
+  = \left( \frac{1 + \gamma/2}{\gamma/2} \right)^d.
+\]
+
+Now let $A = UW$ for a well-conditioned basis $U$ with $\norm{x}_1 \le
+\norm{Ux}_1 \le d \norm{x}_1$ for all $x$. Let $N$ be a $(\gamma/d)$-net for
+$B$, and let $M = \{Ux : x \in N\}$, so that
+\[
+  \abs{M} = \abs{N} \le \frac{(1 + \gamma/(2d))^d}{(\gamma/(2d))^d}.
+\]
+\added{This is $(d/\gamma)^{O(d)}$ for $\gamma \le 1/2$.} We claim that for every $x \in B$ there is a $y \in M$ such
+that $\norm{Ux - y}_1 \le \gamma$. Indeed, there is an $x' \in N$ with
+$\norm{x - x'}_1 \le \gamma/d$, so $\norm{Ux - Ux'}_1 \le d \norm{x - x'}_1
+\le \gamma$ by the well-conditioned basis property, and we can take $y =
+Ux'$.
+
+\subsection{A rough algorithm}
+\label{L06:sec:rough}
+
+To solve $\ell_1$ regression we want to minimize $\norm{Ax - b}_1$. One way to
+reduce the size of the problem is to sample some of the rows of $[A, b]$ (as
+in leverage score sampling, \cref{chap:L04}). Uniform sampling is a bad idea
+for regression, since there may be an important row, very different from the
+others, that we fail to sample, which leads to a large error. Sampling
+proportionally to the squared norms of the rows is also insufficient, since
+the important row may have the same norm as the other rows but point in a
+different direction. For $\ell_2$ regression, sampling proportionally to the
+squared $\ell_2$ norms of the rows of $U$ in the SVD of $[A, b]$ gives more
+weight to the important rows and leads to a good approximation. For $\ell_1$
+regression, we will show that the analogous sampling, proportionally to the
+$\ell_1$ norms of the rows of a well-conditioned basis $U$, gives a good
+approximation.
+
+The rough algorithm proceeds as follows.
+\begin{enumerate}
+  \item Compute a $\poly(d)$-approximation to the solution, that is, find an
+    $x'$ such that $\norm{Ax' - b}_1 \le \poly(d) \min_x \norm{Ax - b}_1$.
+    Then compute the residual $b' = b - Ax'$, and consider the problem
+    $\min_x \norm{Ax - b'}_1$. Note that
+    \[
+      \norm{Ax - b'}_1 = \norm{Ax - (b - Ax')}_1 = \norm{A(x + x') - b}_1.
+    \]
+    So this problem is equivalent to the original problem: if $y^* =
+    \argmin_x \norm{Ax - b'}_1 = \argmin_x \norm{A(x + x') - b}_1$, then $y^*
+    + x'$ minimizes the original problem $\norm{Ax - b}_1$.
+  \item Compute a well-conditioned basis $U$ for $A$ such that $A = UW$ and,
+    for all $x \in \R^d$,
+    \[
+      \norm{x}_1 / \poly(d) \le \norm{Ux}_1 \le \poly(d) \norm{x}_1.
+    \]
+    We can then consider the problem $\min_x \norm{Ux - b'}_1 = \min_x
+    \norm{AW^{-1} x - b'}_1$. This problem is equivalent to minimizing
+    $\norm{Ax - b'}_1$: if $\hat x = \argmin_x \norm{Ux - b'}_1 = \argmin_x
+    \norm{AW^{-1} x - b'}_1$, then $W^{-1} \hat x$ minimizes $\norm{Ax -
+    b'}_1$.
+  \item Approximate the new problem $\min_x \norm{Ux - b'}_1$ by sampling
+    $\poly(d/\eps)$ rows of $[U, b']$ proportionally to their $\ell_1$ norms.
+    We have shown that this new problem is equivalent to the original one.
+  \item Solve $\ell_1$ regression on the sample, which takes $\poly(d/\eps)$
+    time with linear programming, and output the solution $x$.
+\end{enumerate}
+It remains to show that steps 1 and 2 can be computed efficiently.
+
+\subsection{The sketching theorem and its applications}
+\label{L06:sec:sketching}
+
+\begin{theorem}[Sketching theorem]
+\label{L06:thm:sketching}
+There is a probability distribution over $(d \log d) \times n$ matrices $R$
+such that for every $n \times d$ matrix $A$, with probability at least
+$99/100$, simultaneously for all $x$,
+\[
+  \norm{Ax}_1 \le \norm{RAx}_1 \le d \log d \cdot \norm{Ax}_1.
+\]
+\end{theorem}
+
+This theorem says that $R$ is a subspace embedding for the $\ell_1$ norm: it
+is linear, it is independent of $A$, and it preserves the lengths of an
+infinite number of vectors. Before proving the theorem, we show that it gives
+both steps 1 and 2 of the rough algorithm.
+
+\begin{enumerate}
+  \item \textbf{A $\poly(d)$-approximation.} Let $\hat x = \argmin_x
+    \norm{RAx - Rb}_1$, which we can compute efficiently because $R$ reduces
+    the size of the problem to $\poly(d)$. \added{We apply
+    \cref{L06:thm:sketching} to the $n \times (d+1)$ matrix $[A, b]$, so its
+    guarantee holds for every vector of the form $Ax - b$. With $d + 1$
+    columns in place of $d$, the matrix $R$ has $(d + 1) \log(d + 1) = O(d
+    \log d)$ rows, and the factor $d \log d$ below becomes $(d + 1) \log(d +
+    1)$, but we keep writing $d \log d$.} Then
+    \[
+      \norm{A \hat x - b}_1 \le \norm{R(A \hat x - b)}_1
+      \le \norm{R(Ax^* - b)}_1 \le d \log d \cdot \norm{Ax^* - b}_1,
+    \]
+    where $x^* = \argmin_x \norm{Ax - b}_1$ is the optimal solution. So $\hat
+    x$ is a $\poly(d)$-approximation, which is step 1.
+  \item \textbf{A well-conditioned basis.} Compute $RA$, and compute $W$ such
+    that $RAW$ has orthonormal columns (orthonormal in the $\ell_2$ sense).
+    This can be done with an SVD: write $RA = Z \Sigma V^\top$ and let $W =
+    (\Sigma V^\top)^{-1}$. \added{Note that $RA$ has rank $d$, since
+    $\norm{RAx}_1 \ge \norm{Ax}_1 > 0$ for $x \neq 0$, so $\Sigma V^\top$ is
+    invertible.}
+    Then
+    output $U = AW$ as the well-conditioned basis. This is similar to our
+    preconditioning for the $\ell_2$ norm in \cref{chap:L04}, where we wrote
+    a sketch $SA$ as a matrix with orthonormal columns times an invertible
+    $d \times d$ matrix, multiplied $A$ on the right by the inverse of that
+    factor, and showed that the result is close to having orthonormal columns,
+    meaning its condition number is close to $1$.
+
+    To show that $U = AW$ is well-conditioned, note that
+    \begin{align*}
+      \norm{Ux}_1 = \norm{AWx}_1
+      &\le \norm{RAWx}_1
+        && \text{by \cref{L06:thm:sketching}} \\
+      &\le (d \log d)^{1/2} \norm{RAWx}_2
+        && \text{by \eqref{L06:eq:l1l2}, since $R$ has $d \log d$ rows} \\
+      &= (d \log d)^{1/2} \norm{x}_2
+        && \text{since $RAW$ has orthonormal columns} \\
+      &\le (d \log d)^{1/2} \norm{x}_1
+        && \text{by \eqref{L06:eq:l1l2}}
+    \end{align*}
+    and
+    \begin{align*}
+      \norm{Ux}_1 = \norm{AWx}_1
+      &\ge \norm{RAWx}_1 / (d \log d)
+        && \text{by \cref{L06:thm:sketching}} \\
+      &\ge \norm{RAWx}_2 / (d \log d)
+        && \text{by \eqref{L06:eq:l1l2}} \\
+      &= \norm{x}_2 / (d \log d)
+        && \text{since $RAW$ has orthonormal columns} \\
+      &\ge \norm{x}_1 / (d^{3/2} \log d)
+        && \text{by \eqref{L06:eq:l1l2}.}
+    \end{align*}
+    So
+    \[
+      \norm{x}_1 / (d^{3/2} \log d) \le \norm{Ux}_1 \le (d \log d)^{1/2}
+      \norm{x}_1,
+    \]
+    and $U$ is a well-conditioned basis, which is step 2.
+\end{enumerate}
+
+We will prove \cref{L06:thm:sketching} in the next lecture
+(\cref{chap:L07}). \added{A dense $R$ that works has i.i.d.\ standard Cauchy
+entries (density $\frac{1}{\pi(1 + z^2)}$), scaled by $1/(d \log d)$.}

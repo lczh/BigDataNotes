@@ -1,0 +1,802 @@
+\section{Streaming Lower Bounds, Gaussian Width, and Compressed Sensing}
+\label{chap:L11}
+\chaptersource{Lecture~11, November 19, 2020, by David P.~Woodruff.
+Compiled from the scribe notes of Jessica Lee (first half) and Charlie Hou
+(second half), and from the lecture slides. The section on compressed sensing
+is not in the scribe notes and is filled in from the lecture slides.}
+
+\added{In this lecture we use the information theory of \cref{chap:L10} to
+prove communication lower bounds, and through them lower bounds on the space of
+streaming algorithms. We then turn to sketching for projections onto general
+sets, measured by the Gaussian mean width, and end with compressed sensing.
+As in \cref{chap:L10}, $\log$ is base $2$ and $H(\delta)$ denotes the binary
+entropy of a number $\delta \in [0, 1]$. We will use that $H$ is increasing on
+$[0, 1/2]$ and that $H(\delta) < 1$ for $\delta < 1/2$.}
+
+\subsection{The one-way communication complexity of Index}
+\label{L11:sec:index}
+
+In the $\textsc{Index}$ problem, Alice has a string $x \in \{0, 1\}^n$ and Bob
+has an index $i \in [n]$. Alice sends a single message $M$ to Bob, and Bob,
+given $M$ and $i$, should output $x_i$ with probability at least $2/3$. The
+probability is over the coin tosses of the protocol, not over the inputs: for
+every $x$ and every $i$, $\Pr_{\text{coins}}[\text{Bob outputs } x_i] \ge 2/3$.
+\added{More generally, $\mathrm{CC}_\delta(f)$ denotes the randomized one-way
+communication complexity of a function $f$ with error $\delta$. This is the
+smallest $\ell$ such that some protocol in which Alice always sends an $\ell$-bit message
+lets Bob output $f$ correctly with probability at least $1 - \delta$ on every
+input.}
+We want to show that for some inputs and coin tosses, $M$ must be $\Omega(n)$
+bits long.
+
+\begin{theorem}
+\label{L11:thm:index}
+$\mathrm{CC}_{1/3}(\textup{\textsc{Index}}) \ge n (1 - H(1/3)) = \Omega(n)$.
+\end{theorem}
+
+\begin{proof}
+Consider a protocol with error at most $1/3$, and let $X$ be uniformly
+distributed on $\{0, 1\}^n$ (call this distribution $\mu$). Alice sends the
+message $M$ (a random variable that depends on $X$ and on Alice's coins), and
+we can think of Bob's output as a guess $X'_i$ for $X_i$. Since the protocol is
+correct with probability at least $2/3$ on every input, also $\Pr[X'_i = X_i]
+\ge 2/3$ for every $i$ when $X \sim \mu$. Bob computes $X'_i$ from $M$, $i$ and
+his own coins, so $X_i \to M \to X'_i$ is a Markov chain, and Fano's
+inequality (\cref{chap:L10}) applies. With $P_e = \Pr[X'_i \neq X_i] \le 1/3$
+and $\abs{\mathcal{X}} = 2$ (a bit), for every $i$,
+\begin{equation}
+  \label{L11:eq:fano-index}
+  H(X_i \mid M) \le H(P_e) + P_e \log(2 - 1) = H(P_e) \le H(1/3) < 1 ,
+\end{equation}
+where $H(P_e) \le H(1/3)$ because $H$ is increasing on $[0, 1/2]$. So the
+message reveals a lot of information about each bit. Now consider the mutual
+information $I(X ; M)$. Recall that $X_{<i} = (X_1, \ldots, X_{i-1})$. Then
+\begin{align}
+  I(X ; M)
+  &= \sum_{i=1}^n I(X_i ; M \mid X_{<i})
+    && \text{(chain rule for mutual information)} \notag \\
+  &= \sum_{i=1}^n \big( H(X_i \mid X_{<i}) - H(X_i \mid M, X_{<i}) \big)
+    && \text{(definition of mutual information)} \notag \\
+  &= n - \sum_{i=1}^n H(X_i \mid M, X_{<i})
+    && \text{($X_i$ is a uniform bit, independent of $X_{<i}$)} \notag \\
+  &\ge n - \sum_{i=1}^n H(X_i \mid M)
+    && \text{(conditioning cannot increase entropy)} \notag \\
+  &\ge n - H(1/3) \, n
+    && \text{(by \eqref{L11:eq:fano-index})}. \label{L11:eq:index-mi}
+\end{align}
+How does this relate to the length of the message? Suppose every message has
+$\ell$ bits. Then $M$
+takes at most $2^\ell$ values, so $H(M) \le \log 2^\ell = \ell$ by the bound
+$H(M) \le \log(\text{support size})$ of \cref{chap:L10}, whatever the
+distribution of $M$. \added{Allowing different lengths changes the bound
+$H(M) \le \ell$ by at most one bit: if the messages have at most $\ell$ bits
+each, Alice can pad them to exactly $\ell + 1$ bits by appending a $1$ and
+then $0$s.} Moreover $I(X ; M) = H(M) - H(M \mid X) \le H(M)$. With
+\eqref{L11:eq:index-mi},
+\[
+  \ell \ge H(M) \ge I(X ; M) \ge n (1 - H(1/3)) = \Omega(n) . \qedhere
+\]
+\end{proof}
+
+This formalizes that the length of Alice's message has to be at least
+$\Omega(n)$ bits.
+
+\subsection{Lower bounds for streaming algorithms by reduction}
+\label{L11:sec:reductions}
+
+It is natural to prove a lower bound for a problem by reducing a problem with a
+known lower bound, such as $\textsc{Index}$, to it. For streaming algorithms
+there is a natural framework. Alice has an input $a \in \{0, 1\}^n$ and creates
+a stream $s(a)$; Bob has an input $b \in \{0, 1\}^n$ and creates a stream
+$s(b)$. The lower bound technique is:
+\begin{enumerate}
+  \item Alice runs the streaming algorithm $\mathrm{Alg}$ on $s(a)$, and
+    transmits the state (the memory contents) of $\mathrm{Alg}(s(a))$ to Bob.
+  \item Bob continues the algorithm on his stream, and computes
+    $\mathrm{Alg}(s(a), s(b))$, the output on the concatenated stream.
+  \item If Bob can solve a problem $g(a, b)$ from this output, then the space
+    complexity of $\mathrm{Alg}$ is at least the one-way communication
+    complexity of $g$.
+\end{enumerate}
+
+\subsubsection{Example: distinct elements}
+\label{L11:sec:distinct}
+
+Given a stream of items from $[n]$, how many \emph{distinct} items are there?
+\added{Note that this is $\norm{x}_0$ for the vector $x$ of item
+frequencies, which \cref{chap:L10} approximates with $O(\eps^{-2} \log^2 n)$
+bits.} We show that computing the answer exactly requires
+$\Omega(n)$ bits of space, by a reduction from $\textsc{Index}$: Alice has a
+bit string $x \in \{0, 1\}^n$, Bob has an index $i \in [n]$, and Bob wants to
+know whether $x_i = 1$.
+\begin{itemize}
+  \item Alice's stream $s(a)$ lists the indices $i_1, \ldots, i_r$, where an
+    index $i'$ appears (once) if and only if $x_{i'} = 1$.
+  \item Bob's stream $s(b)$ is the single item $i$.
+  \item If $\mathrm{Alg}(s(a), s(b)) = \mathrm{Alg}(s(a)) + 1$, then Bob
+    outputs $x_i = 0$; otherwise he outputs $x_i = 1$.
+\end{itemize}
+Appending $i$ to the stream creates one more distinct item exactly when $i$ did
+not appear in $s(a)$, that is, when $x_i = 0$; if $x_i = 1$, then $i$ already
+appeared in $s(a)$ and the number of distinct items does not change. So the
+space complexity of $\mathrm{Alg}$ is at least the one-way communication
+complexity of $\textsc{Index}$. \added{If $\mathrm{Alg}$ is randomized, Bob
+should not rely on two of its answers. Instead, Alice appends the exact number
+$\sum_{i'} x_{i'}$ of distinct items in $s(a)$ to the state, using $O(\log n)$
+more bits, and Bob compares $\mathrm{Alg}(s(a), s(b))$ with it. Then the error
+probability is that of a single answer, and the space is $\Omega(n) - O(\log
+n) = \Omega(n)$.}
+
+\subsubsection{Augmented Index}
+\label{L11:sec:augmented}
+
+We now strengthen $\textsc{Index}$ by giving Bob more information. In the
+$\textsc{Augmented-Index}$ problem, Alice has $x \in \{0, 1\}^n$, Bob has $i
+\in [n]$ together with the bits $x_1, \ldots, x_{i-1}$, and Bob wants to learn
+$x_i$. \added{Since Bob knows more, a lower bound for $\textsc{Augmented-Index}$
+implies the same lower bound for $\textsc{Index}$.} A similar proof still gives
+an $\Omega(n)$ lower bound.
+
+\begin{theorem}
+\label{L11:thm:augmented-index}
+For every \added{$\delta < 1/2$},
+$\mathrm{CC}_\delta(\textup{\textsc{Augmented-Index}}) \ge n (1 - H(\delta))$.
+\end{theorem}
+
+\begin{proof}
+Let $X$ be uniform on $\{0, 1\}^n$. As in the proof of \cref{L11:thm:index},
+\[
+  I(M ; X) = \sum_{i=1}^n I(M ; X_i \mid X_{<i})
+  = n - \sum_{i=1}^n H(X_i \mid M, X_{<i}) .
+\]
+This time Bob predicts $X_i$ from $M$ and $X_{<i}$, so we use the Markov chain
+$X_i \to (M, X_{<i}) \to X'_i$. Since Bob is correct with probability at least
+$1 - \delta$, Fano's inequality gives $H(X_i \mid M, X_{<i}) \le H(\delta) +
+\delta \log(2 - 1) = H(\delta)$. Therefore
+\[
+  \mathrm{CC}_\delta(\textsc{Augmented-Index}) \ge H(M) \ge I(M ; X) \ge n -
+  H(\delta) \, n = n (1 - H(\delta)) . \qedhere
+\]
+\end{proof}
+
+\subsection{An \texorpdfstring{$\Omega(\log n)$}{Omega(log n)} bit lower bound
+for estimating norms}
+\label{L11:sec:log-n}
+
+A basic question in streaming is to maintain a counter $c$ under a stream of
+updates $c \gets c + 1$, $c \gets c - 1$, $c \gets c - 1$, \ldots. To do so
+exactly, we need $\log n$ bits. Can we approximate the counter within a factor
+of $2$ with less? Writing down a $2$-approximation takes only $O(\log \log n)$
+bits \added{(for example, the nearest power of $2$)}, but we now show that the problem is harder than
+writing down the answer: $\Omega(\log n)$ bits are needed. The counter is the
+special case of a stream vector $x$ with a single non-zero coordinate, so this
+is also a lower bound for approximating any norm $\norm{x}_p$.
+
+We reduce from $\textsc{Augmented-Index}$ on $\log n$ bits, with the order of
+the coordinates reversed\added{: Bob knows the bits after his index instead of
+those before it, which does not change \cref{L11:thm:augmented-index}}.
+\begin{itemize}
+  \item Alice has $x \in \{0, 1\}^{\log n}$. She creates the vector $v$ with a
+    single non-zero coordinate, equal to $\sum_{j=1}^{\log n} 10^j x_j$. She
+    feeds $v$ into the streaming algorithm, and sends the state of the
+    algorithm to Bob.
+  \item Bob has $i \in [\log n]$ and $x_{i+1}, x_{i+2}, \ldots, x_{\log n}$. He
+    creates the vector $w$ with the same single non-zero coordinate, equal to
+    $\sum_{j > i} 10^j x_j$, and feeds $-w$ into the state of the algorithm.
+  \item The stream vector is now $v - w$, whose only non-zero coordinate is $c
+    = \sum_{j \le i} 10^j x_j$, so every norm of $v - w$ equals $c$. If the
+    output of the algorithm is at least $10^i / 2$, Bob guesses $x_i = 1$, and
+    otherwise he guesses $x_i = 0$.
+\end{itemize}
+If $x_i = 1$, then $c \ge 10^i$. If $x_i = 0$, then $c \le 10 + 100 + \cdots +
+10^{i-1} < 10^i / 9$. So an output $Z$ with $c/2 \le Z \le 2c$ satisfies $Z \ge
+10^i/2$ in the first case and $Z < 2 \cdot 10^i / 9 < 10^i / 2$ in the second:
+there is a gap between the two cases even for a $2$-approximation, and Bob
+learns $x_i$. By \cref{L11:thm:augmented-index}, the algorithm needs
+$\Omega(\log n)$ bits of space. \added{The entries of the stream are at most
+$10^{\log n + 1} = \poly(n)$ in magnitude, as the streaming model allows.}
+
+\subsection{An \texorpdfstring{$\Omega(1/\eps^2)$}{Omega(1/eps\textasciicircum 2)}
+bit lower bound for estimating norms}
+\label{L11:sec:eps}
+
+For $x, y \in \{0, 1\}^n$, the \emph{Hamming distance} $\Delta(x, y)$ is the
+number of coordinates $i$ with $x_i \neq y_i$.
+
+\begin{definition}[Gap-Hamming]
+\label{L11:def:gap-hamming}
+In the $\textsc{Gap-Hamming}$ problem, Alice has $x \in \{0, 1\}^n$ and Bob has
+$y \in \{0, 1\}^n$, with the promise that either $\Delta(x, y) > n/2 + 2 \eps
+n$ or $\Delta(x, y) < n/2 + \eps n$. The goal is to decide which of the two
+cases occurs.
+\end{definition}
+
+There is a lower bound of $\Omega(\eps^{-2})$ bits for the randomized one-way
+communication complexity of $\textsc{Gap-Hamming}$
+\cite{indyk2003tight,woodruff2004optimal,jayram2008one}, and the same holds
+for two-way communication \cite{chakrabarti2012optimal}. It gives an
+$\Omega(\eps^{-2})$ bit lower bound for approximating any
+norm. \added{To see this, Alice feeds $x$ into the streaming algorithm and Bob
+feeds $-y$. Since $x - y \in \{-1, 0, 1\}^n$, $\norm{x - y}_p^p = \Delta(x,
+y)$ for every $p$. A $(1 \pm \eps/3)$-approximation $Z$ of $\Delta(x, y)$ is
+at least $(1 - \eps/3)(n/2 + 2\eps n)$ in the first case and less than $(1 +
+\eps/3)(n/2 + \eps n)$ in the second. The first bound exceeds the second by
+$(2\eps/3 - \eps^2) n > 0$ for $\eps < 2/3$, so Bob can tell the two cases
+apart.}
+
+We sketch the reduction from $\textsc{Index}$ to $\textsc{Gap-Hamming}$ of
+\cite{jayram2008one}, on instances of length $t = \Theta(\eps^{-2})$. Alice has $x \in \{0,
+1\}^t$ and Bob has $i \in [t]$. They share a public coin: uniformly random
+vectors $r^1, \ldots, r^t \in \{0, 1\}^t$ (equivalently, a $t \times t$ matrix
+of random bits whose $k$-th row is $r^k$). Alice and Bob create $a, b \in \{0,
+1\}^t$ by
+\[
+  a_k = \mathrm{Majority}\{ r^k_j : x_j = 1 \} ,
+  \qquad
+  b_k = r^k_i ,
+  \qquad k \in [t] .
+\]
+In words, $b$ is the $i$-th column of the public coin matrix, and $a$ is
+obtained by taking only the columns $j$ with $x_j = 1$ and the majority of the
+bits in each row.
+\begin{itemize}
+  \item If $x_i = 0$, then $a$ and $b$ are independent, since the $i$-th column
+    is not used for $a$. Each $b_k$ is a uniform bit independent of $a_k$, so it
+    differs from $a_k$ with probability $1/2$, and $\E[\Delta(a, b)] = t/2$.
+  \item If $x_i = 1$, then $a$ and $b$ are dependent, since $b_k$ is one of the
+    bits whose majority is $a_k$. Let $w$ be the number of ones in $x$ (say $w$
+    is odd). For independent uniform bits $Z_1, \ldots, Z_w$,
+    \begin{equation}
+      \label{L11:eq:majority}
+      \Pr[\mathrm{Majority}(Z_1, \ldots, Z_w) = Z_1]
+      = \frac12 + \frac{\binom{w-1}{(w-1)/2}}{2^w}
+      = \frac12 + \Theta\Big( \frac{1}{\sqrt{w}} \Big)
+      \ge \frac12 + \Theta\Big( \frac{1}{\sqrt{t}} \Big)
+      = \frac12 + \Theta(\eps) ,
+    \end{equation}
+    using $w \le t$. \added{The majority equals $Z_1$ if
+    and only if at least $(w-1)/2$ of $Z_2, \ldots, Z_w$ agree with $Z_1$. Let
+    $\beta = \binom{w-1}{(w-1)/2} 2^{-(w-1)}$ be the probability that exactly
+    $(w-1)/2$ of them agree. By symmetry, more than $(w-1)/2$ of them agree
+    with probability $\frac12 (1 - \beta)$, and adding $\beta$ gives
+    \eqref{L11:eq:majority}. By Stirling's formula, $\beta =
+    \Theta(1/\sqrt{w})$.} So $\E[\Delta(a, b)] = t/2 -
+    \Theta(t/\sqrt{w}) \le t/2 - \Omega(\eps t) = t/2 - \Omega(1/\eps)$.
+\end{itemize}
+Without casing on the value of $x_i$, and for $x$ with $\Theta(t)$ ones,
+$\E[\Delta(a, b)] = t/2 - x_i \cdot \Theta(\sqrt{t})$, and since $\sqrt{t} =
+\Theta(\eps t)$, the two cases differ by $\Theta(\eps t)$, the gap in
+$\textsc{Gap-Hamming}$ on instances of length $t$. So a protocol for $\textsc{Gap-Hamming}$ lets Bob learn $x_i$, and the
+$\Omega(t)$ lower bound for $\textsc{Index}$ gives an $\Omega(t) =
+\Omega(\eps^{-2})$ lower bound for $\textsc{Gap-Hamming}$. \added{Note that
+this argument compares only expectations. $\Delta(a, b)$ is a sum of $t$
+independent bits, so it fluctuates around its mean by $\Theta(\sqrt{t})$, the
+same order as the gap. So the instances need not satisfy the promise, and the
+full proof \cite{jayram2008one} needs more care.}
+
+\subsection{Index with public randomness, and on average}
+\label{L11:sec:public}
+
+The reduction above used a public coin. Is $\textsc{Index}$ still hard when
+Alice and Bob share randomness? Let Alice have $x \in \{0, 1\}^n$ and Bob $i
+\in [n]$, and let Alice send a randomized message $M$ to Bob, where both know
+the shared randomness $R$. In the proof for the hardness of $\textsc{Index}$,
+we can just carry $R$ along. With $X$ uniform on $\{0, 1\}^n$ and independent
+of $R$,
+\begin{align*}
+  I(M ; X \mid R)
+  &= \sum_{i=1}^n I(M ; X_i \mid X_{<i}, R) \\
+  &\ge \sum_{i=1}^n I(M ; X_i \mid R) \\
+  &= n - \sum_{i=1}^n H(X_i \mid M, R) .
+\end{align*}
+\added{The inequality holds term by term, since $X_i$ is independent of
+$(X_{<i}, R)$ and conditioning cannot increase entropy:
+\begin{align*}
+  I(M ; X_i \mid X_{<i}, R)
+  &= H(X_i \mid X_{<i}, R) - H(X_i \mid M, X_{<i}, R) \\
+  &\ge H(X_i \mid R) - H(X_i \mid M, R)
+  = I(M ; X_i \mid R) .
+\end{align*}
+The last line of the first display uses $H(X_i \mid R) = 1$.} By Fano's inequality, applied with $(M, R)$ in place of $M$, $H(X_i \mid M,
+R) \le H(\delta)$ if Bob can guess $X_i$ with probability at least $1 - \delta$
+\added{(for $\delta < 1/2$)}. So once again, \added{using $\abs{M} \ge H(M)
+\ge H(M \mid R) \ge I(M ; X \mid R)$,}
+\[
+  \mathrm{CC}_\delta(\textsc{Index}) \ge I(M ; X \mid R) \ge n (1 - H(\delta)) .
+\]
+
+\begin{remark}[Correct on average]
+\label{L11:rem:average}
+The same lower bound, up to a constant factor, holds if the protocol is only
+correct on average over $x$ and $i$ drawn independently from the uniform
+distribution. Suppose that Bob errs with probability at most $1/10$, over the
+uniformly random $x$ and $i$ and the randomness of the protocol. For each $i$,
+let $\delta_i$ be the probability that Bob errs on index $i$, over $x$ and the
+randomness. Then $\E_i[\delta_i] \le 1/10$, so by Markov's inequality
+$\Pr_i[\delta_i \ge 2/10] \le 1/2$: for at least half of the indices,
+$\delta_i \le 1/5$. For those indices the proof above applies with $\delta =
+1/5$, \added{and for the other indices we use only $H(X_i \mid M, R) \le 1$}.
+So $n - n H(\delta)$ becomes $\frac{n}{2} - \frac{n}{2} H(1/5)$, which is still
+$\Omega(n)$. Thus $\textsc{Index}$ is still hard in the distributional setting,
+where the inputs are drawn uniformly at random.
+\end{remark}
+
+\subsection{Distributional communication complexity}
+\label{L11:sec:distributional}
+
+Let Alice have $X$ and Bob have $Y$, with $(X, Y) \sim \mu$ for a distribution
+$\mu$. The \emph{$\mu$-distributional complexity} $D_\mu(f)$ is the minimum
+communication cost of a protocol which outputs $f(X, Y)$ with probability at
+least $2/3$ for $(X, Y) \sim \mu$, where Alice and Bob are deterministic. (In
+one-way communication, Alice sends a single message $M(X)$ to Bob.) Let $R(f)$
+be the randomized communication complexity of computing $f(X, Y)$, with error
+probability at most $1/3$ on every input.
+
+\begin{theorem}[Yao's minimax principle]
+\label{L11:thm:yao}
+$R(f) = \max_\mu D_\mu(f)$ \added{(for protocols with public randomness)}.
+\end{theorem}
+
+That is, the randomized communication complexity is lower bounded by every
+$\mu$-distributional complexity, and the best such bound is tight. This gives a
+strategy for proving lower bounds: find a hard distribution $\mu$ on the
+inputs, and prove a lower bound on the communication of \emph{deterministic}
+protocols that compute $f(X, Y)$ with probability $2/3$ under $\mu$.
+
+\subsubsection{Indexing is universal for product distributions}
+\label{L11:sec:knr}
+
+The \emph{communication matrix} $A_f$ of a Boolean function $f \colon
+\mathcal{X} \times \mathcal{Y} \to \{0, 1\}$ has rows indexed by $\mathcal{X}$
+and columns indexed by $\mathcal{Y}$, and its $(x, y)$ entry is $f(x, y)$. The
+\emph{VC dimension} of $A_f$ is the dimension of the largest Boolean hypercube
+that ``fits'' into $A_f$: the largest $k$ such that $A_f$ has a $2^k \times k$
+submatrix whose rows are all the $2^k$ vertices of $\{0, 1\}^k$.
+
+\begin{theorem}[Kremer, Nisan, Ron]
+\label{L11:thm:knr}
+\added{For one-way communication,}
+$\max_{\text{product distributions } \mu} D_\mu(f) = \Theta(\text{VC dimension
+of } A_f)$.
+\end{theorem}
+
+\added{For example, the matrix
+\[
+  \begin{pmatrix}
+    0 & 0 & 1 \\ 1 & 0 & 0 \\ 0 & 0 & 0 \\ 0 & 1 & 0 \\ 0 & 0 & 1 \\ 1 & 1 & 0
+  \end{pmatrix}
+\]
+has VC dimension $2$. In the first two columns, rows $3$, $2$, $4$ and $6$
+show the patterns $00$, $10$, $01$ and $11$. But no row has the pattern $111$
+(or $011$, or $101$), so the three columns together do not contain the
+$3$-dimensional hypercube.}
+
+If $A_f$ has VC dimension $d$, then $f$ can be used to solve $\textsc{Index}$
+on $d$ bits. Consider a $2^d \times d$ submatrix of $A_f$ that contains the
+$d$-dimensional hypercube, and label its columns from $1$ to $d$. Each row of
+the submatrix is a vector in $\{0, 1\}^d$, and all vectors occur. Suppose Alice
+has $x \in \{0, 1\}^d$: she picks a row of the submatrix equal to $x$, which
+corresponds to a row of $A_f$, that is, to an input $x'$ of $f$. Suppose Bob
+has $i \in [d]$: he takes column $i$ of the submatrix, which corresponds to a
+column of $A_f$, that is, to an input $y'$ of $f$. Then $f(x', y') = x_i$, so a
+protocol for $f$ also solves $\textsc{Index}$. The uniform distribution on
+$\textsc{Index}$ inputs is a product distribution, so combined with
+\cref{L11:thm:knr}, this implies that, when $\mu$ is restricted to product
+distributions, the best lower bound one can prove on $D_\mu(f)$ is the best
+lower bound one can prove by a reduction from $\textsc{Index}$.
+
+\subsection{Index with low error}
+\label{L11:sec:low-error}
+
+$\textsc{Index}$ with error probability $1/3$ and with error probability $0$
+both need $\Omega(n)$ communication. But sometimes we want lower bounds in
+terms of the error probability. Indexing on large alphabets is a setting where
+the lower bound depends on the error probability $\delta$:
+\begin{itemize}
+  \item Alice has $x \in \{0, 1\}^{n/\delta}$ with exactly $n$ ones, and Bob has
+    $i \in [n/\delta]$.
+  \item Bob wants to decide whether $x_i = 1$, with error probability $\delta$.
+\end{itemize}
+An upper bound: there are $\binom{n/\delta}{n}$ possible sets of positions of
+the ones, so Alice can communicate her set with $\log \binom{n/\delta}{n}$
+bits, which by Stirling's formula is $O(n \log(1/\delta))$. \added{We can
+also see this directly: $\binom{N}{n} \le (eN/n)^n$ gives $\log
+\binom{n/\delta}{n} \le n \log(e / \delta)$.} \cite{jayram2013optimal} show that the one-way communication complexity is also
+$\Omega(n \log(1/\delta))$, so this is optimal.
+
+With $n = 1$, Alice has a single position, and Bob has $i \in [1/\delta]$:
+this is the equality (``matching'') problem, which asks whether Alice and Bob
+have the same index. From the large-alphabet bound, it needs
+$\Omega(\log(1/\delta))$ bits for success probability $1 - \delta$. This gives a
+lower bound for norm estimation in streaming. Suppose a streaming algorithm
+approximates $\norm{x}_p$ for some $p$. Let $x = v - w$, where Alice feeds $v$
+into the algorithm and passes its memory contents to Bob, who continues with
+$-w$. If $v = e_j$ for Alice's index $j$ and $w = e_i$ for Bob's index $i$, then
+$\norm{e_j - e_i}_p = 0$ if and only if $i = j$ (otherwise it is $2^{1/p}$),
+so even a crude approximation of the norm solves the matching problem. So norm
+estimation needs $\Omega(\log(1/\delta))$ bits if success is desired with
+probability $1 - \delta$.
+
+Combining the lower bounds for norm estimation in this lecture, we get an
+$\Omega(\log n + \eps^{-2} + \log(1/\delta))$ bit lower bound. In fact, there is
+an $\Omega(\eps^{-2} \log(1/\delta) \log n)$ bit lower bound, which is optimal,
+since earlier lectures gave an algorithm with $O(\eps^{-2} \log(1/\delta) \log
+n)$ bits of space\added{: for example, the $\ell_1$ estimator of
+\cref{chap:L08} keeps $O(\eps^{-2} \log(1/\delta))$ counters of $O(\log n)$
+bits}.
+
+\subsection{Projection onto complicated objects}
+\label{L11:sec:projection}
+
+Least squares regression finds the closest point $y$ in a subspace $K$ to a
+given point $b$. More generally, given a (possibly infinite) set of points $K
+\subseteq \R^n$ and a point $b$, we want to compute $\min_{y \in K} \norm{y -
+b}_2$ (all norms in this section are Euclidean). Let $S$ be a sketching
+matrix. We want that if $\hat{y} = \argmin_{y \in K} \norm{Sy - Sb}_2$, then
+\[
+  \norm{\hat{y} - b}_2 \le (1 + \eps) \min_{y \in K} \norm{y - b}_2 .
+\]
+More generally, we want to preserve the distances between all vectors in $K$:
+\begin{equation}
+  \label{L11:eq:distances}
+  \norm{S(y - y')}_2 = (1 \pm \eps) \norm{y - y'}_2
+  \qquad\text{for all } y, y' \in K .
+\end{equation}
+What properties of $K$ determine the dimension and the sparsity of $S$?
+
+\subsubsection{Some case studies}
+
+What is the number of rows of $S$ needed for \eqref{L11:eq:distances} if $K$
+is
+\begin{itemize}
+  \item a set of $t$ arbitrary points in $\R^n$? By the JL lemma
+    (\cref{chap:L01}), $O(\eps^{-2} \log t)$ rows suffice.
+  \item a set of $t$ arbitrary points on a line in $\R^n$? Then $O(\eps^{-2})$
+    rows suffice.
+\end{itemize}
+This suggests that the right measure of the ``difficulty'' of a set is some
+kind of volume. We formalize this next.
+
+\subsubsection{Mean widths}
+\label{L11:sec:widths}
+
+Let $K$ be a bounded subset of $\R^n$. For a unit vector $u$, the \emph{width}
+of $K$ in direction $u$ is $\sup_{p, q \in K} \inner{u}{p - q}$
+(\cref{L11:fig:width}), and the \emph{spherical mean width} of $K$ is
+\[
+  \bar{w}(K) = \E_u\Big[ \sup_{p, q \in K} \inner{u}{p - q} \Big] ,
+\]
+where $u$ is a uniformly random unit vector. This is larger the more width the
+set has over all directions, which is what we want.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[scale=1.1]
+    \fill[gray!25, draw=black, rotate=20] (0,0) ellipse (1.6 and 0.7);
+    \node at (0,0) {$K$};
+    \draw (-2.4, 0.856) -- (2.4, 0.856);
+    \draw (-2.4, -0.856) -- (2.4, -0.856);
+    \fill (0.778, 0.856) circle (1.2pt) node[above left] {$p$};
+    \fill (-0.778, -0.856) circle (1.2pt) node[below right] {$q$};
+    \draw[{Stealth[length=1.8mm]}-{Stealth[length=1.8mm]}]
+      (2.0, -0.856) -- node[right] {width} (2.0, 0.856);
+    \draw[-{Stealth[length=1.8mm]}] (-2.0, -0.4) -- node[left] {$u$}
+      (-2.0, 0.4);
+  \end{tikzpicture}
+  \caption{\added{The width of a set $K$ in direction $u$: the distance
+    between the two supporting hyperplanes orthogonal to $u$, which touch $K$
+    at $p$ and $q$, equals $\inner{u}{p - q}$.}}
+  \label{L11:fig:width}
+\end{figure}
+
+There is another measure of the difficulty of a set, the Gaussian mean width.
+Let $g \sim \mathcal{N}(0, I_n)$ be a vector of i.i.d.\ standard Gaussians.
+The \emph{Gaussian mean width} of $K$ is
+\[
+  w(K) = \E_g\Big[ \sup_{p, q \in K} \inner{g}{p - q} \Big] .
+\]
+We can write $g = \chi u$, where $u = g / \norm{g}_2$ is a uniformly random unit
+vector and $\chi = \norm{g}_2$ is a random variable that concentrates very
+close to $\sqrt{n}$. So the Gaussian mean width is essentially $\sqrt{n}$ times
+the spherical mean width, $w(K) = \Theta(\sqrt{n}) \cdot \bar{w}(K)$.
+\added{In fact, $u$ and $\chi$ are independent, so $w(K) = \E[\chi] \cdot
+\bar{w}(K)$ exactly, and $\E[\chi] = \Theta(\sqrt{n})$.}
+
+\begin{example}
+\label{L11:ex:widths}
+\leavevmode
+\begin{itemize}
+  \item $K = \mathbb{S}^{n-1}$, the unit sphere. For every direction $u$, the
+    width is $2$ (take $p = u$ and $q = -u$), so $\bar{w}(K) = 2$ and $w(K) = 2
+    \E[\chi] = \Theta(\sqrt{n})$.
+  \item $K$ is the set of unit vectors in a $d$-dimensional subspace of $\R^n$.
+    Then $w(K) = \Theta(\sqrt{d})$. To see this, write $K = \{Uz : z \in
+    \mathbb{S}^{d-1}\}$ for a matrix $U \in \R^{n \times d}$ with orthonormal
+    columns. Then
+    \[
+      w(K) = \E_g\Big[ \sup_{z, z' \in \mathbb{S}^{d-1}} \inner{g}{Uz - Uz'}
+      \Big]
+      = \E_h\Big[ \sup_{z, z' \in \mathbb{S}^{d-1}} \inner{h}{z - z'} \Big] ,
+    \]
+    where $h = U^\top g \sim \mathcal{N}(0, I_d)$ is still a standard Gaussian
+    vector, so $w(K) = 2 \E[\norm{h}_2] = \Theta(\sqrt{d})$.
+  \item $K$ is a set of $t$ arbitrary unit vectors in $\R^n$. Then $w(K) =
+    O(\sqrt{\log t})$, because the expected maximum of $t$ standard Gaussians
+    is $O(\sqrt{\log t})$, which we show next.
+\end{itemize}
+\end{example}
+
+\begin{lemma}
+\label{L11:lem:max-gaussians}
+Let $u^1, \ldots, u^t$ be arbitrary unit vectors in $\R^n$, $t \ge 2$, let $g
+\in \R^n$ have i.i.d.\ $\mathcal{N}(0, 1)$ entries, and let $Z_j =
+\inner{u^j}{g}$, which are $\mathcal{N}(0, 1)$ random variables (not
+necessarily independent). Then
+\[
+  \E_g\Big[ \max_j Z_j \Big] \le 2 \sqrt{\ln t} ,
+\]
+and the Gaussian mean width of $K = \{u^1, \ldots, u^t\}$ is $w(K) =
+\added{\E[\max_j Z_j - \min_j Z_j] = 2 \E[\max_j Z_j]} = O(\sqrt{\log t})$.
+\end{lemma}
+
+\begin{proof}
+For a standard Gaussian random variable $W$, $\E[e^{\lambda W}] = e^{\lambda^2
+/ 2}$. So for any $\lambda > 0$,
+\[
+  \E\Big[ e^{\lambda \max_j Z_j} \Big]
+  \le \sum_{j=1}^t \E\big[ e^{\lambda Z_j} \big]
+  \le t e^{\lambda^2 / 2} .
+\]
+By Jensen's inequality (the logarithm is concave),
+\[
+  \E\Big[ \max_j Z_j \Big]
+  = \frac{1}{\lambda} \E\Big[ \ln e^{\lambda \max_j Z_j} \Big]
+  \le \frac{1}{\lambda} \ln \E\Big[ e^{\lambda \max_j Z_j} \Big]
+  \le \frac{\ln t}{\lambda} + \frac{\lambda}{2} .
+\]
+Setting $\lambda = \sqrt{\ln t}$ gives $\E[\max_j Z_j] \le \frac32
+\sqrt{\ln t} \le 2 \sqrt{\ln t}$.
+\added{For the width, $\sup_{p, q \in K} \inner{g}{p - q} = \max_j Z_j -
+\min_j Z_j$, and $-g$ has the same distribution as $g$, so $\E[\min_j Z_j] =
+-\E[\max_j Z_j]$.}
+\end{proof}
+
+This bound is tight. If we choose $u^1, \ldots, u^t$ to be standard basis
+vectors ($t \le n$), then $Z_1, \ldots, Z_t$ are $t$ independent standard
+Gaussians. Each of them is at least some threshold $s = \Theta(\sqrt{\log t})$
+with probability $\Theta(1/t)$, so at least one of them is that large with
+probability $1 - (1 - \Theta(1/t))^t$, which is at least a positive constant.
+\added{Since $\max_j Z_j \ge Z_1$, this gives $\E[\max_j Z_j] \ge s \cdot
+\Pr[\max_j Z_j \ge s] - \E[\abs{Z_1}] = \Omega(\sqrt{\log t})$.}
+
+\subsubsection{Sketching bounds}
+\label{L11:sec:gordon}
+
+\begin{theorem}[Gordon]
+\label{L11:thm:gordon}
+Let $K$ be a subset of $\mathbb{S}^{n-1}$. A random Gaussian matrix $S \in
+\R^{m \times n}$ \added{with i.i.d.\ $\mathcal{N}(0, 1/m)$ entries} and $m =
+O(w(K)^2 / \eps^2)$ rows satisfies, \added{with constant probability},
+\[
+  \norm{S(y - y')}_2^2 = (1 \pm \eps) \norm{y - y'}_2^2
+  \qquad\text{for all } y, y' \in K .
+\]
+\end{theorem}
+
+This recovers the earlier results. For the unit vectors of a $d$-dimensional
+subspace, $w(K) = \Theta(\sqrt{d})$, so $O(d/\eps^2)$ rows give a subspace
+embedding (\cref{chap:L01}). For $t$ arbitrary points, $w(K) = O(\sqrt{\log
+t})$, and we recover the JL lemma.
+
+\begin{remark}
+\label{L11:rem:gordon}
+\added{Note that the statement above is informal. In its precise form,
+Gordon's theorem bounds $\sup_{z \in T} \abs[\big]{\norm{Sz}_2 - 1}$ over a set $T
+\subseteq \mathbb{S}^{n-1}$ in terms of the width of $T$. To preserve the
+distances between points of $K$, we take for $T$ the set of normalized
+differences $(y - y')/\norm{y - y'}_2$, $y \neq y' \in K$, and it is the width of
+this set that matters. The width of $K$ itself can be misleading: two very
+close points of the sphere form a set of tiny width, but preserving their
+distance within $1 \pm \eps$ needs $\Omega(1/\eps^2)$ Gaussian rows. In the
+examples above, the two widths agree up to constants. The normalized
+differences of points of a subspace are again unit vectors of the subspace.
+Those of $t$ points are at most $t^2$ unit vectors, of width $O(\sqrt{\log
+t})$. Those of points on a line are just $\pm u$ for one unit vector $u$, of
+width $O(1)$, which matches the $O(\eps^{-2})$ rows of the second case
+study.}
+\end{remark}
+
+What about sparse sketching matrices $S$? Bourgain, Dirksen and
+Nelson~\cite{bourgain2015toward} show that
+$S$ can have $m = w(K)^2 \poly(\log n) / \eps^2$ rows and $s = \poly(\log n) /
+\eps^2$ non-zero entries per column, if $m$ and $s$ satisfy a condition related
+to higher moments of $\sup_{p, q \in K} \inner{g}{p - q}$. This has been
+applied to finite and infinite unions of subspaces.
+
+\subsection{Compressed sensing}
+\label{L11:sec:compressed-sensing}
+
+\added{In compressed sensing we take random ``linear measurements'' of an
+$n$-dimensional vector $x$. In our language, we choose a random $m \times n$
+sketching matrix $S$ and observe $Sx$. The goal is to output a
+vector $x'$ with
+\begin{equation}
+  \label{L11:eq:lp-lq}
+  \norm{x - x'}_p \le D \cdot \min_{k\text{-sparse } z} \norm{x - z}_q ,
+\end{equation}
+where $D$ is the \emph{distortion}. We call this the \emph{$\ell_p/\ell_q$
+guarantee}. Let $x_{[k]}$ be the best $k$-sparse approximation of $x$, which
+keeps the $k$ largest coordinates of $x$ in magnitude and sets the others to
+$0$. The minimum in \eqref{L11:eq:lp-lq} is attained at $z = x_{[k]}$, so it
+equals $\norm{x - x_{[k]}}_q = \norm{x_{-k}}_q$, where $x_{-k} = x - x_{[k]}$
+is $x$ with its $k$ largest coordinates set to $0$ (as with $x_{-B/4}$ in
+\cref{chap:L09}).}
+
+\added{We distinguish randomized (``for-each'') schemes from deterministic
+(``for-all'') schemes. In a for-each scheme, $S$ is random, and for each fixed
+$x$ the guarantee holds with high probability over $S$. In a for-all scheme,
+one fixed $S$ works for all $x$ simultaneously. CountSketch is a randomized
+scheme that achieves the $\ell_2/\ell_2$ guarantee with high probability:
+\[
+  \norm{x - x'}_2 \le O(1) \cdot \norm{x - x_{[k]}}_2 .
+\]}
+
+\subsubsection{CountSketch for compressed sensing}
+\label{L11:sec:cs-countsketch}
+
+\added{Recall from \cref{chap:L09} that CountSketch hashes the coordinates
+into $B$ buckets, with $O(\log n)$ independent repetitions. Here $B = O(k)$, so
+$S$ is a random linear map with $O(k \log n)$ rows. By the
+tail guarantee of \cref{chap:L09}, with a large enough constant in $B = O(k)$,
+with high probability the estimates $\hat{x}_i$ of all coordinates satisfy
+\begin{equation}
+  \label{L11:eq:cs-error}
+  \abs{\hat{x}_i - x_i} \le \eta = \frac{\norm{x - x_{[k]}}_2}{\sqrt{k}}
+  \qquad\text{for every } i \in [n] .
+\end{equation}
+This is because the tail guarantee bounds the error by $O(\norm{x_{-B/4}}_2 /
+\sqrt{B})$, and $\norm{x_{-B/4}}_2 \le \norm{x_{-k}}_2$ once $B \ge 4k$. The
+output $x'$ is
+the $2k$-sparse vector consisting of the top $2k$ estimates: let $J$ be the set
+of the $2k$ indices with the largest $\abs{\hat{x}_i}$, and let $x'_i =
+\hat{x}_i$ for $i \in J$ and $x'_i = 0$ otherwise.}
+
+\begin{theorem}
+\label{L11:thm:cs-countsketch}
+\added{If \eqref{L11:eq:cs-error} holds, then $\norm{x - x'}_2 = O(\norm{x -
+x_{[k]}}_2)$.}
+\end{theorem}
+
+\begin{proof}
+\added{Say that coordinate $i$ is \emph{heavy} if $\abs{x_i} \ge \eta$. How many
+heavy coordinates can there be? At most $k$ of them are among the $k$ largest
+coordinates, and every other heavy coordinate contributes at least $\eta^2$ to
+$\norm{x - x_{[k]}}_2^2 = k \eta^2$, so there are at most $k$ of those. Hence
+there are at most $2k$ heavy coordinates.}
+
+\added{Say that coordinate $i$ is \emph{super-heavy} if $\abs{x_i} \ge 3\eta$,
+and let $T$ be the set of super-heavy coordinates. We claim that $T \subseteq
+J$, so $T$ is in the support of $x'$. By \eqref{L11:eq:cs-error}, a
+super-heavy $i$ has $\abs{\hat{x}_i} \ge 2\eta$, while a coordinate $j$ that is
+not heavy has $\abs{\hat{x}_j} < 2\eta$. If some super-heavy $i$ were not in
+$J$, then every $j \in J$ would have $\abs{\hat{x}_j} \ge \abs{\hat{x}_i} \ge
+2\eta$, so all $2k$ coordinates of $J$, together with $i$, would be heavy,
+which contradicts the bound of $2k$ heavy coordinates.}
+
+\added{Now we split the error into the parts on $T$ and off $T$, writing $[n]
+\setminus T$ for the complement of $T$:
+\[
+  \norm{x - x'}_2
+  \le \norm{(x - x')_T}_2 + \norm{(x - x')_{[n] \setminus T}}_2
+  \le \sqrt{2k} \cdot \frac{\norm{x - x_{[k]}}_2}{\sqrt{k}}
+    + \norm{(x - x_{[k]})_{[n] \setminus T}}_2
+    + \norm{(x_{[k]} - x')_{[n] \setminus T}}_2 .
+\]
+For the first term, $T \subseteq J$, so $\abs{x_i - x'_i} = \abs{x_i -
+\hat{x}_i} \le \eta$ for $i \in T$, and $\abs{T} \le 2k$ since super-heavy
+coordinates are heavy. The second term is at most $\norm{x - x_{[k]}}_2$. For
+the third term, every coordinate outside $T$ has $\abs{x_i} < 3\eta$. So
+$x_{[k]}$ restricted to $[n] \setminus T$ has at most $k$ non-zero entries,
+each less than $3\eta$ in magnitude, and $x'$ restricted to $[n] \setminus T$
+has at most $2k$ non-zero entries, each at most $\abs{x_i} + \eta < 4\eta$ in
+magnitude. Therefore $\norm{(x_{[k]} - x')_{[n] \setminus T}}_2 \le 3\eta
+\sqrt{k} + 4\eta \sqrt{2k} = (3 + 4\sqrt{2}) \norm{x - x_{[k]}}_2$. Adding
+the three terms, $\norm{x - x'}_2 \le (4 + 5\sqrt{2}) \norm{x - x_{[k]}}_2 = O(\norm{x -
+x_{[k]}}_2)$.}
+\end{proof}
+
+\subsubsection{No deterministic scheme achieves
+\texorpdfstring{$\ell_2/\ell_2$}{l2/l2}}
+\label{L11:sec:no-deterministic}
+
+\added{Recall that the $\ell_2/\ell_2$ guarantee asks for $\norm{x - x'}_2 =
+O(1) \cdot \norm{x - x_{[k]}}_2$. This cannot be achieved by a deterministic
+sketch with few rows.}
+
+\begin{theorem}
+\label{L11:thm:no-deterministic}
+\added{Let $k = 1$ and let $C > 0$ be any constant. No deterministic sketching
+matrix $S$ with $m = o(n)$ rows, together with any recovery procedure that
+sees only $Sx$, outputs for every $x$ a vector $x'$ with $\norm{x - x'}_2 \le C
+\norm{x - x_{[1]}}_2$.}
+\end{theorem}
+
+\begin{proof}
+\added{It suffices to show that there is a vector $x$ in the kernel of $S$ with
+$\norm{x}_\infty > C \norm{x - x_{[1]}}_2$. Why? Since $Sx = S0$, the
+procedure outputs the same $x'$ on $x$ as on $0$. On input $0$ the guarantee
+forces $x' = 0$. So on input $x$ the error is $\norm{x}_2 \ge
+\norm{x}_\infty > C \norm{x - x_{[1]}}_2$.}
+
+\added{We can assume that $S$ has orthonormal rows, since replacing $S$ by a
+matrix with orthonormal rows that span the row space of $S$ does not change
+which information $Sx$ carries about $x$, and does not increase the number of
+rows. Then $\sum_{i=1}^n \norm{Se_i}_2^2 = \norm{S}_F^2 = m$, so there is an $i$
+with $\norm{Se_i}_2^2 \le m/n$. Let $x = e_i - S^\top S e_i$. Since $S
+S^\top = I_m$, $Sx = Se_i - Se_i = 0$, so $x$ is in the kernel of $S$. But
+\[
+  \norm{x}_\infty^2 \ge x_i^2 = \big( e_i^\top e_i - e_i^\top S^\top S e_i
+  \big)^2 = \big( 1 - \norm{Se_i}_2^2 \big)^2 \ge \Big( 1 - \frac{m}{n}
+  \Big)^2 ,
+\]
+while, since $e_i$ is $1$-sparse and $S^\top$ has orthonormal columns,
+\[
+  \norm{x - x_{[1]}}_2 \le \norm{x - e_i}_2 = \norm{S^\top S e_i}_2 =
+  \norm{Se_i}_2 \le \sqrt{\frac{m}{n}} = o(1) .
+\]
+So $\norm{x}_\infty / \norm{x - x_{[1]}}_2 \ge (1 - m/n) / \sqrt{m/n} \to
+\infty$, and exceeds $C$ once $n$ is large.}
+\end{proof}
+
+\subsubsection{Deterministic schemes achieve \texorpdfstring{$\ell_2/\ell_1$}{l2/l1}}
+\label{L11:sec:rip}
+
+\added{The $\ell_2/\ell_1$ guarantee asks for $\norm{x - x'}_2 = O(1/\sqrt{k})
+\cdot \norm{x - x_{[k]}}_1$, and it can be achieved deterministically, through
+the following property.}
+
+\begin{definition}[Restricted isometry property]
+\label{L11:def:rip}
+\added{A matrix $S$ has the \emph{$(\eps, k)$-restricted isometry property
+(RIP)} if for all $k$-sparse vectors $x$,
+\[
+  (1 - \eps) \norm{x}_2^2 \le \norm{Sx}_2^2 \le (1 + \eps) \norm{x}_2^2 .
+\]}
+\end{definition}
+
+\added{What are some matrices $S$ with $O(k \log(n/k))$ rows that have the
+$(\eps, k)$-RIP for a constant $\eps$? A random Gaussian matrix with that many
+rows has it with high probability. Such matrices are deterministic, but not
+explicit: a matrix with the RIP exists, and once it is fixed the scheme works
+for all $x$, but no efficient deterministic construction with this many rows is
+known. A major open question is to construct an explicit matrix with the
+$(\eps, k)$-RIP and $o(k^2)$ rows. Bourgain et al.\ get $k^{2 - \gamma}$ rows
+for a constant $\gamma > 0$ and $k \approx n^{1/2}$.}
+
+\added{Why is $k^2$ a natural barrier? An $(\eps/k)$-incoherent matrix
+(\cref{chap:L09}) has the $(\eps, k)$-RIP: for a $k$-sparse $x$ with support
+$Q$,
+\[
+  \norm{Sx}_2^2 = \sum_{i, j \in Q} x_i x_j \inner{S_{*,i}}{S_{*,j}}
+  = \norm{x}_2^2 \pm \frac{\eps}{k} \norm{x}_1^2 ,
+\]
+and $\norm{x}_1^2 \le k \norm{x}_2^2$. The polynomial construction of \cref{chap:L09} is explicit and
+gives such a matrix with $O(k^2 \eps^{-2} \log^2 n)$ rows.}
+
+\begin{theorem}
+\label{L11:thm:l1-min}
+\added{If $S$ has the $(\eps, 2k)$-RIP for a small enough constant $\eps$, then
+one can efficiently output an $x'$ with $\norm{x - x'}_2 = O(1/\sqrt{k}) \cdot
+\norm{x - x_{[k]}}_1$. In fact, one can just solve the linear program
+\[
+  \min_{z \in \R^n} \norm{z}_1
+  \quad\text{subject to}\quad Sz = Sx :
+\]
+if $x'$ is its solution, then $\norm{x - x'}_2 \le O(1/\sqrt{k}) \cdot \norm{x -
+x_{[k]}}_1$.}
+\end{theorem}
+
+\added{Minimizing $\norm{z}_1$ is a linear program in the variables $z, u \in
+\R^n$: minimize $\sum_i u_i$ subject to $-u \le z \le u$ and $Sz = Sx$. The
+proof of \cref{L11:thm:l1-min} uses the restricted isometry property and
+elementary norm manipulations, and we omit it.}

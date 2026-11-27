@@ -1,0 +1,592 @@
+\section{Sketching for \texorpdfstring{$\ell_1$}{l1} Regression and the Data Stream Model}
+\label{chap:L07}
+\chaptersource{Lecture~7, October 22, 2020, by David P.~Woodruff.
+Compiled from the scribe notes of Charlie Hou (first half) and Michael
+Zhang (second half), and from the lecture slides.}
+
+The first half of this lecture finishes the $\ell_1$ regression algorithm of
+\cref{chap:L06} by proving the sketching theorem with Cauchy random variables,
+and then explains how to make the sketch fast. The second half starts the
+part of the course on data streams.
+
+\subsection{Recap: sketching for \texorpdfstring{$\ell_1$}{l1} regression}
+\label{L07:sec:recap}
+
+Recall from \cref{chap:L06} the $\ell_1$ regression problem: given $A \in
+\R^{n \times d}$ and $b \in \R^n$, find
+\[
+  \min_{x \in \R^d} \norm{Ax - b}_1 .
+\]
+It can be solved by linear programming, and we want to sketch it to make the
+linear program smaller. The algorithm of \cref{chap:L06} needs two
+ingredients: a sketching matrix that gives a $\poly(d)$-approximation, and a
+well-conditioned basis $U$ of the column span of $A$, that is, a basis that
+preserves the $\ell_1$ norm up to $\poly(d)$ factors. Both ingredients follow
+from the theorem below, as shown in \cref{chap:L06}; we do not repeat that
+here.
+
+\begin{theorem}[$\ell_1$ sketching theorem]
+\label{L07:thm:sketching}
+There is a probability space over $m \times n$ matrices $R$, with $m =
+O(d \log d)$, such that for any $n \times d$ matrix $A$, with probability at
+least $99/100$ we have for all $x \in \R^d$:
+\begin{equation}
+  \label{L07:eq:sketching}
+  \norm{Ax}_1 \le \norm{RAx}_1 \le O(d \log d) \norm{Ax}_1 .
+\end{equation}
+\end{theorem}
+
+A dense $R$ that works: the entries of $R$ are i.i.d.\ standard Cauchy random
+variables scaled by $1/m$, where $m = c_0 d \log d$ for a large enough
+constant $c_0$. (One more constant rescaling of $R$ happens at the end of the
+proof.)
+
+\subsubsection{Cauchy random variables}
+\label{L07:sec:cauchy}
+
+A standard Cauchy random variable has probability density function
+\[
+  f(z) = \frac{1}{\pi (1 + z^2)}, \qquad z \in (-\infty, \infty).
+\]
+It has undefined expectation and infinite variance, and it is heavy-tailed.
+However, it has one very useful property.
+
+\begin{fact}[$1$-stability]
+\label{L07:fact:stability}
+If $z_1, \ldots, z_n$ are i.i.d.\ standard Cauchy random variables, then for
+every $a \in \R^n$,
+\[
+  \sum_{i=1}^n a_i z_i \sim \norm{a}_1 z ,
+\]
+where $z$ is a standard Cauchy random variable.
+\end{fact}
+
+\added{A standard Cauchy random variable can be generated as the ratio of two
+independent standard Gaussian random variables.}
+
+\subsection{Proof of the sketching theorem}
+\label{L07:sec:proof}
+
+\subsubsection{Reductions}
+
+First, the usual tricks. Both sides of \eqref{L07:eq:sketching} depend on $A$
+only through the vectors $Ax$, that is, through the column span of $A$.
+\added{We can assume that $A$ has full column rank $d$, since otherwise we
+can replace $d$ by $\rank(A) \le d$ throughout.} If $U = AW$ is another basis of the column span, with $W$
+invertible, then $Ax = U(W^{-1}x)$, and $W^{-1}x$ ranges over all of $\R^d$
+as $x$ does, so it suffices to prove \eqref{L07:eq:sketching} for $U$ in place
+of $A$; in particular we may assume that $A$ is a well-conditioned basis.
+Second, both sides of \eqref{L07:eq:sketching} are homogeneous in $x$, so we
+may divide by $\norm{x}_1$ and assume $\norm{x}_1 = 1$.
+
+We take $A$ to be an Auerbach basis, which always exists.
+
+\begin{fact}[Auerbach basis]
+\label{L07:fact:auerbach}
+Every $d$-dimensional subspace of $\R^n$ has a basis $A_{*,1}, \ldots,
+A_{*,d}$ such that the matrix $A$ with these columns satisfies
+\begin{enumerate}[label=(\roman*)]
+  \item $\norm{x}_\infty \le \norm{Ax}_1$ for all $x \in \R^d$, and
+  \item $\sum_{i=1}^d \norm{A_{*,i}}_1 = d$.
+\end{enumerate}
+\end{fact}
+
+\added{In particular, by the triangle inequality and (ii), $\norm{Ax}_1 \le
+\sum_i \abs{x_i} \norm{A_{*,i}}_1 \le d \norm{x}_\infty \le d \norm{x}_1$ for
+all $x$.}
+
+\subsubsection{Three facts}
+
+The proof rests on the following three facts.
+
+\begin{lemma}[Net, \cref{chap:L06}]
+\label{L07:lem:net}
+For every $\gamma \in (0, 1)$ there is a set $M \subseteq \{Ax : \norm{x}_1 =
+1\}$ with $\abs{M} \le (d/\gamma)^{O(d)}$ such that for every $x$ with
+$\norm{x}_1 = 1$ there is a $y \in M$ with $\norm{Ax - y}_1 \le \gamma$
+(a $\gamma$-net).
+\end{lemma}
+
+This was proven in the previous lecture (\cref{chap:L06}).
+\added{There we took $M = \{Ax' : x' \in N\}$ for a $(\gamma/d)$-net $N$ of
+the unit $\ell_1$ sphere of $\R^d$, and we only used that $\norm{Ax -
+Ax'}_1 \le d \norm{x - x'}_1$, which the Auerbach basis satisfies.}
+
+\begin{lemma}[Lower bound for a fixed vector]
+\label{L07:lem:lower}
+For any fixed $y \in \R^n$, with probability at least $1 - \exp(-m/16)$,
+\[
+  \norm{Ry}_1 \ge \frac{\norm{y}_1}{40} .
+\]
+In particular, for any fixed $x$, $\norm{RAx}_1 = \Omega(\norm{Ax}_1)$ with
+probability $1 - \exp(-\Omega(d \log d))$.
+\end{lemma}
+
+\begin{lemma}[Upper bound for all vectors]
+\label{L07:lem:upper}
+For any constant $t > 1$, with probability at least $(1 - O(\log d / d))(1 -
+1/t)$, simultaneously for all $x \in \R^d$,
+\[
+  \norm{RAx}_1 = O(d \log d) \norm{Ax}_1 .
+\]
+\end{lemma}
+
+The third fact is exactly the second inequality in \eqref{L07:eq:sketching},
+so it remains to prove the first one. We first show how the three facts give
+the theorem, and then prove \cref{L07:lem:lower,L07:lem:upper}.
+
+\subsubsection{Proof of the theorem from the three facts}
+
+\begin{proof}[Proof of \cref{L07:thm:sketching}]
+Multiply $R$ by the constant $40$, so that \cref{L07:lem:lower} reads
+$\norm{Ry}_1 \ge \norm{y}_1$ for each fixed $y$; \cref{L07:lem:upper} still
+gives $\norm{RAz}_1 = O(d \log d) \norm{Az}_1$ for all $z$, with a larger
+constant.
+
+Set $\gamma = \frac{1}{d^3 \log d}$, which gives $\abs{M} \le d^{O(d)}$ in
+\cref{L07:lem:net}. By a union bound over $M$, the probability that some $y
+\in M$ fails to satisfy $\norm{Ry}_1 \ge \norm{y}_1$ is at most
+\[
+  d^{O(d)} \exp(-m/16) = d^{O(d)} \exp\Big(-\frac{c_0}{16} d \log d\Big) \le
+  \frac{1}{100},
+\]
+where the last step holds because the constant $c_0$ in $m = c_0 d \log d$ is
+chosen large enough compared to the constant in the exponent $O(d)$.
+
+Now let $x$ with $\norm{x}_1 = 1$ be arbitrary, and let $y \in M$ satisfy
+$\norm{Ax - y}_1 \le \gamma$. Since $y = Az$ for some $z$ with $\norm{z}_1 =
+1$, the vector $Ax - y = A(x - z)$ is in the column span of $A$, and
+\cref{L07:lem:upper} applies to it. Hence
+\begin{align*}
+  \norm{RAx}_1
+  &\ge \norm{Ry}_1 - \norm{R(Ax - y)}_1 \\
+  &\ge \norm{y}_1 - O(d \log d) \norm{Ax - y}_1 \\
+  &\ge \norm{y}_1 - O(d \log d)\gamma \\
+  &\ge \norm{y}_1 - O\Big(\frac{1}{d^2}\Big) \\
+  &\ge \frac{\norm{y}_1}{2} .
+\end{align*}
+The last inequality holds because $y = Az$ for a $z$ with $\norm{z}_1 = 1$,
+so $\norm{y}_1 = \norm{Az}_1 \ge \norm{z}_\infty$ by property (i) of the
+Auerbach basis, and $\norm{z}_\infty \ge \frac{1}{d}$ because otherwise
+$\norm{z}_1 < 1$. \added{So $\norm{y}_1 \ge 1/d$, and the $O(1/d^2)$ term is
+at most $\frac{1}{2d} \le \frac{\norm{y}_1}{2}$ once $\gamma$ is a small
+enough constant times $\frac{1}{d^3 \log d}$, which still gives $\abs{M} \le
+d^{O(d)}$.} Continuing the chain, by the triangle inequality
+$\norm{y}_1 \ge \norm{Ax}_1 - \norm{Ax - y}_1 \ge \norm{Ax}_1 - \gamma$, and
+$\norm{Ax}_1 \ge \norm{x}_\infty \ge \frac{1}{d} \added{\ge 3 \gamma}$, so
+\[
+  \frac{\norm{y}_1}{2} \ge \frac{\norm{Ax}_1 - \gamma}{2} \ge
+  \frac{\norm{Ax}_1}{3} .
+\]
+Altogether, we have
+\[
+  \frac{\norm{Ax}_1}{3} \le \norm{RAx}_1 \le O(d \log d) \norm{Ax}_1 ,
+\]
+and multiplying $R$ by $3$ gives \eqref{L07:eq:sketching}.
+\end{proof}
+
+\begin{remark}
+\label{L07:rem:probability}
+\added{The proof above works whenever the union bound succeeds and
+\cref{L07:lem:upper} holds, which happens with probability at least $1 -
+\frac{1}{100} - O(\frac{\log d}{d}) - \frac{1}{t}$. This is a constant, and
+adjusting constants makes it at least $99/100$. We choose $c_0$ large enough
+that the union bound fails with probability at most $\frac{1}{300}$ (instead
+of $\frac{1}{100}$), and take $t = 300$. We also replace the truncation
+threshold $d^3$ in the proof of \cref{L07:lem:upper} by a large constant
+times $d^3$. This makes the $O(\frac{\log d}{d})$ term at most
+$\frac{1}{300}$, and does not change the $O(\log d)$ bound there.}
+\end{remark}
+
+So what remains is to prove \cref{L07:lem:lower,L07:lem:upper}.
+
+\subsubsection{Proof of the lower bound for a fixed vector}
+
+\begin{proof}[Proof of \cref{L07:lem:lower}]
+Fix $y \in \R^n$. By $1$-stability (\cref{L07:fact:stability}), for every
+row $R_{j,*}$ of $R$,
+\[
+  \inner{R_{j,*}}{y} = \frac{\norm{y}_1 Z_j}{m} ,
+\]
+where $Z_j$ is a standard Cauchy random variable, and $Z_1, \ldots, Z_m$ are
+i.i.d.\ because the rows of $R$ are independent. So $Ry = (\norm{y}_1 Z_1,
+\ldots, \norm{y}_1 Z_m)/m$, and
+\[
+  \norm{Ry}_1 = \norm{y}_1 \sum_{j=1}^m \frac{\abs{Z_j}}{m} ,
+\]
+where the $\abs{Z_j}$ are half-Cauchy.
+
+From the density, $\Pr[\abs{Z_j} \ge \frac{1}{10}] \ge \frac{1}{2}$. Let $Y_j
+= 1$ if $\abs{Z_j} \ge \frac{1}{10}$ and $Y_j = 0$ otherwise, so that
+$\E[\sum_j Y_j] \ge \frac{m}{2}$ and $\sum_j \abs{Z_j} \ge \frac{1}{10}
+\sum_j Y_j$. Then
+\[
+  \Pr\Big[\sum_{j=1}^m \abs{Z_j} \le \frac{m}{40}\Big]
+  \le \Pr\Big[\sum_{j=1}^m Y_j \le \frac{\E[\sum_j Y_j]}{2}\Big]
+  \le e^{-\E[\sum_j Y_j]/8}
+  \le e^{-m/16} ,
+\]
+where the first inequality holds because $\sum_j \abs{Z_j} \le \frac{m}{40}$
+implies $\sum_j Y_j \le \frac{m}{4} \le \frac{\E[\sum_j Y_j]}{2}$, and the
+second is the Chernoff bound. So with probability at least $1 - e^{-m/16}$,
+\[
+  \norm{Ry}_1 = \norm{y}_1 \sum_j \frac{\abs{Z_j}}{m} \ge \norm{y}_1
+  \frac{m/40}{m} = \frac{\norm{y}_1}{40} .
+\]
+With $y = Ax$ and $m = c_0 d \log d$ this is the second statement. Adjusting
+$R$ by a constant factor gives the form $\norm{RAx}_1 \ge \norm{Ax}_1$ used
+above.
+\end{proof}
+
+\subsubsection{Proof of the upper bound for all vectors}
+
+\begin{proof}[Proof of \cref{L07:lem:upper}]
+By the triangle inequality, then bounding each $\abs{x_i}$ by
+$\norm{x}_\infty$, then property (i) of the Auerbach basis,
+\[
+  \norm{RAx}_1 \le \sum_{i=1}^d \norm{RA_{*,i} x_i}_1
+  \le \norm{x}_\infty \sum_{i=1}^d \norm{RA_{*,i}}_1
+  \le \Big(\sum_{i=1}^d \norm{RA_{*,i}}_1\Big) \norm{Ax}_1 .
+\]
+So it suffices to prove that, with the stated probability,
+\begin{equation}
+  \label{L07:eq:columns}
+  \sum_{i=1}^d \norm{RA_{*,i}}_1 = O(\log d) \sum_{i=1}^d \norm{A_{*,i}}_1 .
+\end{equation}
+This implies $\sum_i \norm{RA_{*,i}}_1 = O(d \log d)$, because
+$\sum_i \norm{A_{*,i}}_1 = d$ for an Auerbach basis.
+
+\added{The difficulty is the heavy tail: each $\abs{Z}$ has cumulative
+distribution function $1 - \Theta(1/z)$ for large $z$, so a sum of
+half-Cauchy random variables is not concentrated from above, and no Chernoff
+bound shows that $\norm{RAx}_1$ is small for a fixed $x$, let alone for all
+$x$ at once. Instead we truncate.}
+
+By $1$-stability, as in the previous proof,
+\[
+  \norm{RA_{*,i}}_1 = \norm{A_{*,i}}_1 \sum_{j=1}^m \frac{\abs{Z_{i,j}}}{m} ,
+\]
+where each $Z_{i,j}$ is a standard Cauchy random variable. \added{Note that
+for different $i$ the $Z_{i,j}$ are dependent, since they share the row
+$R_{j,*}$. This does not matter, because the argument below only uses the
+union bound and linearity of expectation.}
+
+Let $\mathcal{E}_{i,j}$ be the event that $\abs{Z_{i,j}} \le d^3$, and define
+$Z'_{i,j} = \abs{Z_{i,j}}$ if $\mathcal{E}_{i,j}$ occurs and $Z'_{i,j} = d^3$
+otherwise. We know
+\[
+  \E[\abs{Z_{i,j}} \mid \mathcal{E}_{i,j}]
+  = \E[Z'_{i,j} \mid \mathcal{E}_{i,j}] = O(\log d) ,
+\]
+where the last equality comes from writing out the integral:
+\added{
+\[
+  \E[\abs{Z_{i,j}} \mid \mathcal{E}_{i,j}]
+  = \frac{1}{\Pr[\mathcal{E}_{i,j}]} \int_0^{d^3} \frac{2z}{\pi (1 + z^2)} \, dz
+  = \frac{\ln(1 + d^6)}{\pi \Pr[\mathcal{E}_{i,j}]}
+  \le \frac{2}{\pi} \ln(1 + d^6) ,
+\]
+using $\Pr[\mathcal{E}_{i,j}] \ge \frac{1}{2}$.} Let $\mathcal{E}$ be the
+event that $\mathcal{E}_{i,j}$ occurs for all $i, j$. \added{Since
+$\Pr[\abs{Z_{i,j}} > d^3] = \frac{2}{\pi} \arctan(d^{-3}) \le d^{-3}$}, the
+union bound over the $md$ pairs $(i, j)$ gives
+\[
+  \Pr[\mathcal{E}] \ge 1 - \sum_{i,j} \Pr[\text{not } \mathcal{E}_{i,j}]
+  \ge 1 - \frac{md}{d^3} = 1 - O\Big(\frac{\log d}{d}\Big) .
+\]
+\added{Since $\mathcal{E} \subseteq \mathcal{E}_{i,j}$, we have
+$\Pr[\mathcal{E}_{i,j} \mid \mathcal{E}] = 1$ and $\E[Z'_{i,j} \mid
+\mathcal{E}_{i,j}, \mathcal{E}] = \E[Z'_{i,j} \mid \mathcal{E}]$.}
+Observe that
+\begin{align*}
+  O(\log d) = \E[Z'_{i,j} \mid \mathcal{E}_{i,j}]
+  &= \E[Z'_{i,j} \mid \mathcal{E}_{i,j}, \mathcal{E}]
+     \Pr[\mathcal{E} \mid \mathcal{E}_{i,j}]
+   + \E[Z'_{i,j} \mid \mathcal{E}_{i,j}, \text{not } \mathcal{E}]
+     \Pr[\text{not } \mathcal{E} \mid \mathcal{E}_{i,j}] \\
+  &\ge \E[Z'_{i,j} \mid \mathcal{E}_{i,j}, \mathcal{E}]
+     \Pr[\mathcal{E} \mid \mathcal{E}_{i,j}] \\
+  &= \E[Z'_{i,j} \mid \mathcal{E}]
+     \frac{\Pr[\mathcal{E}_{i,j} \mid \mathcal{E}] \Pr[\mathcal{E}]}
+          {\Pr[\mathcal{E}_{i,j}]} \\
+  &\ge \E[Z'_{i,j} \mid \mathcal{E}] \Pr[\mathcal{E}] \\
+  &\ge \E[Z'_{i,j} \mid \mathcal{E}] \Big(1 - O\Big(\frac{\log d}{d}\Big)\Big) ,
+\end{align*}
+which implies
+\[
+  \E[Z'_{i,j} \mid \mathcal{E}] = O(\log d) .
+\]
+On $\mathcal{E}$ we have $Z'_{i,j} = \abs{Z_{i,j}}$ for all $i, j$, so by
+linearity of expectation
+\[
+  \mu \coloneqq \E\Big[\sum_{i=1}^d \norm{RA_{*,i}}_1 \Bigm| \mathcal{E}\Big]
+  = \sum_{i=1}^d \norm{A_{*,i}}_1 \sum_{j=1}^m
+    \frac{\E[\abs{Z_{i,j}} \mid \mathcal{E}]}{m}
+  = O(\log d) \sum_{i=1}^d \norm{A_{*,i}}_1 .
+\]
+Hence, by Markov's inequality applied conditionally on $\mathcal{E}$,
+\begin{align*}
+  \Pr\Big[\sum_{i=1}^d \norm{RA_{*,i}}_1 \le t \mu\Big]
+  &\ge \Pr\Big[\sum_{i=1}^d \norm{RA_{*,i}}_1 \le t \mu \Bigm|
+       \mathcal{E}\Big] \Pr[\mathcal{E}] \\
+  &\ge \Big(1 - \frac{1}{t}\Big) \Big(1 - O\Big(\frac{\log d}{d}\Big)\Big) .
+\end{align*}
+So for a constant $t$, with this probability $\sum_i \norm{RA_{*,i}}_1 = t
+\cdot O(\log d) \sum_i \norm{A_{*,i}}_1 = O(\log d) \sum_i \norm{A_{*,i}}_1$,
+which is \eqref{L07:eq:columns}.
+\end{proof}
+
+\subsection{Faster sketches for \texorpdfstring{$\ell_1$}{l1} regression}
+\label{L07:sec:faster}
+
+\added{Recall the overall $\ell_1$ regression algorithm of \cref{chap:L06}:
+\begin{enumerate}
+  \item compute a $\poly(d)$-approximation, and, in parallel, compute a
+    well-conditioned basis;
+  \item sample rows from the well-conditioned basis and the residual of the
+    $\poly(d)$-approximation;
+  \item solve $\ell_1$ regression on the sample, obtaining a vector $x$, and
+    output $x$.
+\end{enumerate}
+We saw how to solve the problems in the first step by sketching with a matrix
+of i.i.d.\ Cauchy random variables.}
+
+So far we have discussed most of the steps of this algorithm. What remains is
+to speed up its bottleneck: computing $RA$, where $R$ is the $O(d \log d)
+\times n$ matrix of i.i.d.\ Cauchy random variables. Since $R$ is dense,
+computing $RA$ takes $O(n \cdot \poly(d))$ time. The other steps of the
+algorithm are much faster, since they work in a much lower dimension,
+$\poly(d)$.
+
+\paragraph{Sparse Cauchy sketch \cite{clarkson2017low,meng2013low}.}
+We can speed up this step by choosing $R = SC$, where $S \in \R^{m \times n}$
+is a CountSketch matrix with $m = \poly(d)$ rows and $C = \diag(C_1, \ldots,
+C_n)$ is a diagonal matrix of i.i.d.\ standard Cauchy random variables.
+\added{Recall from \cref{chap:L03} that each column $i$ of $S$ has a single
+nonzero entry $S_{h(i), i} = \sigma(i)$, for a hash function $h\colon [n] \to
+[m]$ and random signs $\sigma\colon [n] \to \{-1, 1\}$.} With $R$ chosen this way
+we get a looser guarantee: for all $x$,
+\[
+  \frac{1}{d^2 \log^2 d} \norm{Ax}_1 \le \norm{RAx}_1 \le O(d \log d)
+  \norm{Ax}_1 .
+\]
+However, the overall running time for $\ell_1$ regression becomes
+$O(\nnz(A) + \poly(d/\eps))$. \added{The speedup is in computing $RA =
+S(CA)$: $CA$ rescales row $i$ of $A$ by $C_i$, and $S(CA)$ applies a
+CountSketch to $CA$, so both take $O(\nnz(A))$ time.}
+
+\paragraph{Exponential random variables \cite{woodruff2013subspace}.}
+We can improve this further by choosing $R = SD$, where $S$ is a CountSketch
+matrix with $m = \poly(d)$ rows and $D = \diag(1/E_1, \ldots, 1/E_n)$ is a
+diagonal matrix of reciprocals of i.i.d.\ exponential random variables
+$E_i \sim \mathrm{Exp}(1)$. This achieves a better lower bound: for all $x$,
+\[
+  \frac{1}{d^{1/2} \poly(\log(nd))} \norm{Ax}_1 \le \norm{RAx}_1 \le
+  O(d \log d) \norm{Ax}_1 .
+\]
+\added{With this $R$, we need to sample fewer rows in the later steps of the
+algorithm.}
+
+\paragraph{Constant distortion from below \cite{wang2019tight}.}
+Recently Wang and Woodruff \cite{wang2019tight} found an even better bound,
+\[
+  \Omega(1) \norm{Ax}_1 \le \norm{RAx}_1 \le O(d \log d) \norm{Ax}_1 ,
+\]
+with a similar running time.
+
+\subsection{A fun fact about Cauchy random variables}
+\label{L07:sec:fun-fact}
+
+Suppose $R_1, \ldots, R_n$ are i.i.d.\ copies of a random variable with mean
+$0$ and variance $\sigma^2$. What is the distribution of $\frac{1}{n}
+\sum_i R_i$? By the Central Limit Theorem, for large $n$ it approaches a
+normal random variable $\mathcal{N}(0, \sigma^2/n)$. Intuitively, the variance
+is decreasing and the average is approaching its expectation.
+
+Now suppose instead that $R_1, \ldots, R_n$ are i.i.d.\ standard Cauchy
+random variables. Then the theorem does not apply: by $1$-stability
+(\cref{L07:fact:stability}) with $a = (1, \ldots, 1)$,
+\[
+  \frac{1}{n} \sum_{i=1}^n R_i \sim \frac{n \cdot z}{n} = z ,
+\]
+where $z$ is a standard Cauchy random variable. So the average of $n$ Cauchy
+random variables is still a standard Cauchy random variable: it does not
+concentrate at all, however large $n$ is.
+
+\subsection{The data stream model}
+\label{L07:sec:streaming}
+
+In the next part of the course we shift our focus to another important data
+model: streaming. In many applications we cannot afford the space to store
+all the data involved in a problem, so the ``one pass'' streaming model is of
+great interest in the study of algorithms for big data. From here on, $x$
+denotes the vector defined by the stream, not the regression variable of the
+previous sections.
+
+\begin{definition}[Turnstile streaming model]
+\label{L07:def:turnstile}
+\leavevmode
+\begin{itemize}
+  \item There is an underlying $n$-dimensional vector $x$, initialized to
+    $0^n$.
+  \item There is a long stream of updates: the $j$-th update $(i_j,
+    \Delta_j)$ performs $x_{i_j} \gets x_{i_j} + \Delta_j$, with $\Delta_j \in
+    \{-M, -M+1, \ldots, M-1, M\}$, where $M \le \poly(n)$.
+  \item Throughout the stream, $x$ is promised to be in $\{-M, -M+1, \ldots,
+    M-1, M\}^n$, so each entry of $x$ can be stored with $O(\log n)$ bits.
+  \item Output an approximation to $f(x)$, for a given function $f$, with
+    high probability over our coin tosses (that is, the algorithm may be
+    randomized).
+  \item The goal is to use as little space, in bits, as possible.
+\end{itemize}
+\end{definition}
+
+The model is useful in many applications where the data are too large to
+store in memory: packets on the Internet, stock transactions, weather data,
+and genome sequences.
+
+Next we discuss two example streaming problems and attack them with
+techniques from earlier in the course.
+
+\subsubsection{Example: testing whether \texorpdfstring{$x = 0$}{x = 0}}
+\label{L07:sec:zero-test}
+
+How can we test, with probability at least $9/10$ over our random coin
+tosses, whether the underlying vector $x$ equals $0^n$? A trivial
+deterministic algorithm stores every entry of $x$, using $O(n \log n)$ bits
+of space. First we show that no deterministic algorithm can do better.
+
+\begin{theorem}
+\label{L07:thm:zero-test-lb}
+Any deterministic streaming algorithm that tests whether $x = 0^n$ requires
+$\Omega(n \log n)$ bits of space.
+\end{theorem}
+
+\begin{proof}
+Suppose for contradiction that a deterministic algorithm uses $o(n \log n)$
+bits of space. Consider a stream whose first half consists of updates that
+build a vector $a \in \{0, 1, 2, \ldots, \poly(n)\}^n$, and let $\Phi(a)$ be
+the memory contents of the algorithm after reading the first half of the
+stream. If $\abs{\Phi(a)} = o(n \log n)$ bits, there are only
+$2^{o(n \log n)}$ possible memory contents, which is fewer than the
+$(\poly(n) + 1)^n = 2^{\Omega(n \log n)}$ choices of $a$. So by the
+pigeonhole principle there exist $a \neq a'$ with $\Phi(a) = \Phi(a')$.
+
+Suppose the second half of the stream consists of updates that build the
+vector $b = -a \in \{0, -1, -2, \ldots, -\poly(n)\}^n$, which ``undoes'' the
+first half. Since the algorithm is deterministic and its memory contents
+after the first half are the same in both cases, it ends in the same state,
+and hence gives the same output, on the streams for $a + b$ and $a' + b$. But
+$a + b = 0^n$ and $a' + b = a' - a \neq 0^n$, so the algorithm errs on one of
+the two streams, a contradiction.
+\end{proof}
+
+\begin{theorem}
+\label{L07:thm:zero-test-ub}
+There is a randomized streaming algorithm that tests whether $x = 0^n$, with
+one-sided error and success probability at least $9/10$, using $O(\log n)$
+bits of space.
+\end{theorem}
+
+\begin{proof}
+Let $S \in \R^{m \times n}$ be a CountSketch matrix with $m = O(1/\eps^2)$
+rows. We store $Sx$ and update it along the stream: since each column of $S$
+has a single nonzero entry and the map $x \mapsto Sx$ is linear, the update
+$x_i \gets x_i + \Delta_j$ becomes $Sx \gets Sx + \Delta_j S e_i$, which
+changes one entry of $Sx$. At the end we output ``$x = 0^n$'' if and only if
+$Sx = 0$.
+
+By the JL moment property of CountSketch (\cref{chap:L03}), for any fixed
+vector $x$, with probability at least $9/10$,
+\[
+  \norm{Sx}_2^2 = (1 \pm \eps) \norm{x}_2^2 .
+\]
+If $x = 0$, then $Sx = 0$ with probability $1$. If $x \neq 0$, then with
+probability at least $9/10$ we have $\norm{Sx}_2^2 \ge (1 - \eps)
+\norm{x}_2^2 > 0$, so $Sx \neq 0$. This is a one-sided-error algorithm with
+success probability at least $9/10$. If we set $\eps = \frac{1}{2}$, then $Sx$
+has $O(1)$ entries\added{, each an integer of absolute value at most $nM =
+\poly(n)$}, so the overall space is $O(\log n)$ bits. We can also store the
+pairwise independent hash function and the $4$-wise independent sign function
+that define $S$ in $O(\log n)$ bits.
+\end{proof}
+
+\subsubsection{Example: recovering a \texorpdfstring{$k$}{k}-sparse vector}
+\label{L07:sec:sparse-recovery}
+
+Suppose we are promised that $x$ has at most $k$ nonzero entries at the end
+of the stream, and we want to recover exactly the indices and values of these
+nonzero entries. \added{The sparsity $k$ is often small: for example, we may
+see all coordinates of a vector $a$ followed by all coordinates of a
+\emph{similar} vector $b$ (as negative updates), and $a - b$ has only $k$
+nonzero entries.}
+
+\begin{theorem}
+\label{L07:thm:sparse-recovery}
+There is a deterministic streaming algorithm that recovers any $x$ with at
+most $k$ nonzero entries using $O(k \log n)$ bits of space.
+\end{theorem}
+
+The algorithm maintains $Ax$ for a matrix $A$ with few rows and the following
+property. (This $A$ has nothing to do with the regression matrix of the first
+half of the lecture.)
+
+\begin{lemma}
+\label{L07:lem:2k-columns}
+Let $A$ be an $m \times n$ matrix such that any $2k$ columns of $A$ are
+linearly independent. Then $Ax$ determines $x$ among all vectors with at most
+$k$ nonzero entries.
+\end{lemma}
+
+\begin{proof}
+Suppose for contradiction that there is a $y \neq x$ with at most $k$
+nonzero entries and $Ax = Ay$. Then $A(x - y) = 0$. Since $x$ and $y$ each
+have at most $k$ nonzero entries, $x - y$ has at most $2k$ nonzero entries, so
+$A(x - y)$ is a linear combination of at most $2k$ columns of $A$ with not
+all coefficients zero. This contradicts the assumption that any $2k$ columns
+of $A$ are linearly independent. So $x$ is unique.
+\end{proof}
+
+So if we maintain $Ax$ in the stream \added{(each update $x_i \gets x_i +
+\Delta_j$ adds $\Delta_j A_{*,i}$ to it)}, then at the end we can recover the support
+and values of $x$ from $Ax$, and the algorithm is deterministic given $A$.
+But do such matrices $A$ exist with a small number $m$ of rows? Yes: take
+the $2k \times n$ Vandermonde matrix
+\[
+  A_{i,j} = j^{i-1}, \qquad
+  A = \begin{bmatrix}
+    1 & 1 & 1 & \cdots \\
+    1 & 2 & 3 & \cdots \\
+    1 & 4 & 9 & \cdots \\
+    1 & 8 & 27 & \cdots \\
+    \vdots & \vdots & \vdots &
+  \end{bmatrix},
+\]
+so $m = 2k$. The $2k \times 2k$ submatrix of $A$ with columns $j_1 < j_2 <
+\cdots < j_{2k}$ is itself a Vandermonde matrix, with determinant
+\[
+  \prod_{1 \le a < b \le 2k} (j_b - j_a) \neq 0 ,
+\]
+so any $2k$ columns of $A$ are linearly independent.
+
+The entries of $A$ grow exponentially, up to $n^{2k-1}$, so storing $Ax$
+exactly might take too much space: \added{each entry of $Ax$ is an integer of
+$O(k \log n)$ bits, so all of $Ax$ would take $O(k^2 \log n)$ bits.} To
+resolve this, we pick a prime $p$ with $\max(2M, n) < p \le \poly(n)$
+\added{(one exists by Bertrand's postulate)} and store $Ax \bmod p$ instead.
+The proof above still holds modulo $p$, as follows. Over the field of
+integers modulo $p$, any $2k$ columns of $A$ are still linearly independent,
+because each factor $j_b - j_a$ of the determinant is an integer between $1$
+and $n - 1 < p$, so the determinant is a product of nonzero elements of the
+field and is nonzero modulo $p$. Hence if $x$ and $y$ both have at most $k$
+nonzero entries and $Ax \equiv Ay \pmod{p}$, then $x - y \equiv 0
+\pmod{p}$ entrywise. Since every entry of $x - y$ lies in $[-2M, 2M]$ and $p
+> 2M$, this forces $x - y = 0$. So $Ax \bmod p$ still determines $x$.
+\added{Since we only count space here, we can recover $x$ from $Ax \bmod p$
+by trying all candidate vectors.}
+
+We do not need to store $A$ explicitly, since its entries $A_{i,j} \bmod p
+= j^{i-1} \bmod p$ are given by a formula and can be computed when needed.
+We store $2k$ numbers modulo $p$, each of $O(\log p) = O(\log n)$ bits, so
+the overall space is $O(k \log n)$ bits. This proves
+\cref{L07:thm:sparse-recovery}.

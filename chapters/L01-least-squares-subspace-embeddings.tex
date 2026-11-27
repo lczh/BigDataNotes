@@ -1,0 +1,752 @@
+\section{Least Squares Regression and Subspace Embeddings}
+\label{chap:L01}
+\chaptersource{Lecture~1, September 10, 2020, by David P.~Woodruff.
+Compiled from the scribe notes of Bailey Miller (both halves), and from the
+lecture slides.}
+
+Massive data sets are becoming ubiquitous; they show up everywhere from
+internet traffic logs to financial data. Classical algorithms are no longer a
+feasible tool for working with these data sets, as we often need running times
+that are nearly linear or better. Randomized approximations provide an
+alternative that has the efficiency we seek, at the cost of approximate results
+whose error is bounded with high probability.
+
+\subsection{Regression analysis}
+\label{L01:sec:regression}
+
+\emph{Regression} is a statistical method that studies the dependencies between
+variables in the presence of noise. In these notes we focus on \emph{linear
+regression}, which models linear dependencies between variables.
+
+For example, we can estimate the resistance $R$ of a circuit element using
+linear regression. By Ohm's law, $V = R \cdot I$, so if we measure the voltage
+for several given currents, we can use linear regression to find the linear
+function that best fits the data (\cref{L01:fig:ohm}).
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=0.032cm, y=0.016cm]
+    \foreach \y in {50,100,...,250}
+      \draw[gray!40] (0,\y) -- (150,\y);
+    \draw (0,0) -- (150,0);
+    \draw (0,0) -- (0,250);
+    \foreach \x in {0,50,100,150}
+      \node[below, font=\scriptsize] at (\x,0) {$\x$};
+    \foreach \y in {0,50,100,...,250}
+      \node[left, font=\scriptsize] at (0,\y) {$\y$};
+    \draw (0,-0.4) -- (118,236.8);
+    \foreach \x/\y in {10/22, 20/36, 30/60, 40/88, 50/94, 60/120, 70/138,
+                       80/157, 90/188, 100/199}
+      \fill (\x,\y) ++(0pt,2.2pt) -- ++(2.2pt,-2.2pt) -- ++(-2.2pt,-2.2pt)
+        -- ++(-2.2pt,2.2pt) -- cycle;
+  \end{tikzpicture}
+  \caption{An example of regression studying Ohm's law: measurements and the
+    least squares line through them.}
+  \label{L01:fig:ohm}
+\end{figure}
+
+\subsubsection{The standard setting}
+
+In linear regression we assume that a \emph{measured variable} $b$ is the value
+of a linear function
+\[
+  b = x_0 + a_1 x_1 + \cdots + a_d x_d + \eta,
+\]
+where $a_1, \ldots, a_d$ are \emph{predictor variables}, $x_0, \ldots, x_d$ are
+\emph{model parameters} that we want to learn, and $\eta$ is a term that
+represents \emph{noise}. \added{We can assume $x_0 = 0$, since an
+intercept can be absorbed by adding a predictor that is always equal to $1$.}
+
+With $n$ observations of the measured and predictor variables, we use a matrix
+representation: an $n \times d$ matrix $A$ of predictor variables (one row per
+observation) and a vector $b = (b_1, \ldots, b_n) \in \R^n$ of measured
+variables. Ideally we would find $x$ with $Ax = b$. We focus on the
+\emph{over-constrained} case, with many more observations than predictor
+variables, $n \gg d$. In this case there may be no exact solution of $Ax = b$,
+and instead we look for $x$ such that $Ax$ and $b$ are close.
+
+\subsubsection{The least squares method}
+
+Least squares is the most common way of choosing $x$ in the over-constrained
+case. It finds the $x^*$ that minimizes the Euclidean distance between $Ax$ and
+$b$, that is, $x^*$ minimizes
+\[
+  \norm{Ax - b}_2^2 = \sum_{i=1}^n (b_i - A_{i,*} x)^2,
+\]
+where $A_{i,*}$ is the $i$-th row of $A$. Least squares has desirable
+statistical properties: for instance, it is the maximum likelihood estimator of
+the model parameters if the noise $\eta$ is Gaussian and independent across
+observations.
+
+Least squares also has a clean geometry. The product $Ax$ can be written as a
+combination of the columns of $A$,
+\[
+  Ax = A_{*,1} x_1 + A_{*,2} x_2 + \cdots + A_{*,d} x_d ,
+\]
+where $A_{*,j}$ is the $j$-th column of $A$. As $x$ ranges over $\R^d$, these
+vectors form the column span of $A$, a linear subspace of dimension
+$\rank(A) \le d$. So $\min_x \norm{Ax - b}_2$ asks for the point of the column
+span of $A$ nearest to $b$ in the $\ell_2$ norm, which is the projection of $b$
+onto the column span of $A$.
+
+\subsubsection{Solving least squares via the normal equations}
+
+When $A$ has linearly independent columns, the least squares problem
+$\min_x \norm{Ax - b}_2^2$ has the closed-form solution
+\begin{equation}
+  \label{L01:eq:normal-solution}
+  x = (A^\top A)^{-1} A^\top b .
+\end{equation}
+To see this, write
+\[
+  b = Ax' + b',
+\]
+where $b'$ is orthogonal to the column span of $A$. Then, by the Pythagorean
+theorem,
+\[
+  \norm{Ax - b}_2^2 = \norm{A(x - x') - b'}_2^2 = \norm{A(x - x')}_2^2
+  + \norm{b'}_2^2 ,
+\]
+so the cost is minimized by $x = x'$, and $x$ is optimal if and only if
+$A(x - x') = 0$. Since $A^\top b' = 0$, this is equivalent to
+\[
+  A^\top (Ax - b) = A^\top (Ax - Ax' - b') = A^\top A (x - x') = 0 .
+\]
+\added{Note that $A^\top A z = 0$ holds exactly when $Az = 0$: if
+$A^\top A z = 0$, then $\norm{Az}_2^2 = z^\top A^\top A z = 0$.} So every
+optimal $x$ satisfies
+the \emph{normal equations}
+\[
+  A^\top A x = A^\top b ,
+\]
+and when $A^\top A$ is invertible this gives~\eqref{L01:eq:normal-solution}.
+
+If the columns of $A$ are not linearly independent, then $(A^\top A)^{-1}$ does
+not exist, and we use the Moore--Penrose pseudoinverse instead. For this we
+need the singular value decomposition in the following form, in which $\Sigma$
+may have zero diagonal entries (unlike the thin SVD used elsewhere in these
+notes, where all diagonal entries of $\Sigma$ are positive).
+
+\begin{definition}[Singular value decomposition]
+  Any matrix can be written as $A = U \Sigma V^\top$, where
+  \begin{itemize}
+    \item $U$ has orthonormal columns,
+    \item $\Sigma$ is diagonal with non-increasing non-negative entries down the
+      diagonal, and
+    \item $V^\top$ has orthonormal rows (so $V$ has orthonormal columns).
+  \end{itemize}
+\end{definition}
+
+\begin{definition}[Moore--Penrose pseudoinverse]
+  The pseudoinverse of $A = U \Sigma V^\top$ is $A^\dagger = V \Sigma^\dagger
+  U^\top$, where $\Sigma^\dagger$ is the diagonal matrix whose $i$-th diagonal
+  entry is $1/\Sigma_{ii}$ if $\Sigma_{ii} > 0$ and $0$ otherwise. (If no
+  diagonal entry of $\Sigma$ is zero, $\Sigma^\dagger = \Sigma^{-1}$.)
+\end{definition}
+
+The pseudoinverse gives an optimal solution $x = A^\dagger b$ to the least
+squares problem, whether or not the columns of $A$ are linearly independent.
+
+\begin{claim}
+  \label{L01:clm:pinv-optimal}
+  $x = A^\dagger b$ is an optimal least squares solution.
+\end{claim}
+
+\begin{proof}
+  We show that $x = A^\dagger b$ satisfies the normal equations
+  $A^\top A x = A^\top b$. Since $U$ and $V$ have orthonormal columns,
+  $U^\top U = I$ and $V^\top V = I$, so
+  \[
+    A^\top A A^\dagger b
+    = (V \Sigma U^\top)(U \Sigma V^\top)(V \Sigma^\dagger U^\top) b
+    = V \Sigma (U^\top U) \Sigma (V^\top V) \Sigma^\dagger U^\top b
+    = V \Sigma \Sigma \Sigma^\dagger U^\top b .
+  \]
+  The matrix $\Sigma \Sigma^\dagger$ is diagonal, with $(i,i)$ entry $1$ if
+  $\Sigma_{ii} > 0$ and $0$ otherwise. Therefore $\Sigma (\Sigma
+  \Sigma^\dagger) = \Sigma$, and
+  \[
+    A^\top A A^\dagger b = V \Sigma U^\top b = A^\top b. \qedhere
+  \]
+\end{proof}
+
+If the columns of $A$ are not linearly independent, then $x = A^\dagger b$ is
+not the unique optimal solution, but it has the minimum norm among them.
+
+\begin{claim}
+  \label{L01:clm:pinv-min-norm}
+  $x = A^\dagger b$ has the minimum $\ell_2$ norm among all optimal solutions.
+\end{claim}
+
+\begin{proof}
+  Let $r = \rank(A)$. Let $(V')^\top$ consist of the rows $i$ of $V^\top$ for
+  which $\Sigma_{ii} > 0$, and $(V'')^\top$ of the rows $i$ of $V^\top$ for
+  which $\Sigma_{ii} = 0$, so that
+  \[
+    A = U
+    \begin{bmatrix}
+      \Sigma_{11} & & & & & \\
+      & \ddots & & & & \\
+      & & \Sigma_{rr} & & & \\
+      & & & 0 & & \\
+      & & & & \ddots & \\
+      & & & & & 0
+    \end{bmatrix}
+    \begin{bmatrix}
+      (V')^\top \\ (V'')^\top
+    \end{bmatrix}.
+  \]
+  The rows of $(V')^\top$ span the row space of $A$, so $I - V'(V')^\top$ is the
+  projection onto the kernel of $A$, and $A(I - V'(V')^\top) z = 0$ for every
+  $z$. Therefore $A^\dagger b + (I - V'(V')^\top) z$ also solves the normal
+  equations, and so it is optimal too; these solutions form a
+  $(d - \rank(A))$-dimensional affine space. \added{In fact, every optimal
+  $x$ has this form. Both $x$ and $A^\dagger b$ solve the normal equations, so
+  $A^\top A (x - A^\dagger b) = 0$, hence $A(x - A^\dagger b) = 0$. So $x =
+  A^\dagger b + (I - V'(V')^\top) z$ with $z = x - A^\dagger b$.} Finally,
+  $A^\dagger b = V \Sigma^\dagger U^\top b$ lies in the column span of $V'$,
+  which is orthogonal to the range of $I - V'(V')^\top$, so by the Pythagorean
+  theorem
+  \[
+    \norm{A^\dagger b + (I - V'(V')^\top) z}_2^2
+    = \norm{A^\dagger b}_2^2 + \norm{(I - V'(V')^\top) z}_2^2
+    \ge \norm{A^\dagger b}_2^2 . \qedhere
+  \]
+\end{proof}
+
+\subsubsection{Running time}
+
+The most expensive part of solving least squares this way is computing $x =
+A^\dagger b$, which takes $O(nd^2)$ time naively. With fast matrix
+multiplication it can be done in $O(nd^{1.376})$ time. This is still too slow
+for massive data sets with $n \gg d$; we want a much better running time.
+
+\subsection{The sketch-and-solve paradigm}
+\label{L01:sec:sketch-and-solve}
+
+To solve least squares faster, we settle for an approximate solution. Our goal
+is to output $x'$ such that, with high probability,
+\begin{equation}
+  \label{L01:eq:goal}
+  \norm{Ax' - b}_2 \le (1 + \eps) \min_x \norm{Ax - b}_2 .
+\end{equation}
+The \emph{sketch-and-solve} method works as follows.
+\begin{enumerate}
+  \item Draw $S$ from a random family of $m \times n$ matrices, for a value $m
+    \ll n$.
+  \item Compute $SA$ and $Sb$.
+  \item Output the solution $x'$ to $\min_{x} \norm{(SA)x - (Sb)}_2$\added{, that
+    is, $x' = (SA)^\dagger Sb$}.
+\end{enumerate}
+Given $SA$, computing $(SA)^\dagger$ takes $O(md^2)$ time, a major improvement
+over computing $A^\dagger$ when $m \ll n$. We still have to compute $SA$, which
+naively takes $O(mnd)$ time; later we will choose random families of very
+structured matrices, for which $SA$ is much faster to compute
+(\cref{chap:L02}).
+
+Many random families of matrices work. In this lecture, $S$ is a Gaussian
+sketch: an $m \times n$ matrix, with $m = O(d/\eps^2)$, whose entries are
+i.i.d.\ $\mathcal{N}(0, 1/m)$ random variables. To see why this works, we
+introduce the notion of a subspace embedding.
+
+\subsection{Subspace embeddings}
+\label{L01:sec:subspace-embeddings}
+
+\begin{definition}[Subspace embedding]
+  \label{L01:def:subspace-embedding}
+  Let $A \in \R^{n \times d}$. A matrix $S \in \R^{m \times n}$ is an
+  \emph{$\eps$-subspace embedding} for (the column span of) $A$ if
+  \begin{equation}
+    \label{L01:eq:subspace-embedding}
+    \norm{SAx}_2 = (1 \pm \eps) \norm{Ax}_2 \quad \text{for all } x \in \R^d .
+  \end{equation}
+\end{definition}
+
+A subspace embedding is valid simultaneously for \emph{all} vectors in a fixed
+subspace of dimension at most $d$: the lengths of all vectors $Ax$ in the
+column span of $A$ are preserved. \added{We will work with the squared form
+$\norm{SAx}_2^2 = (1 \pm \eps) \norm{Ax}_2^2$, which is equivalent up to a
+constant factor in $\eps$: for $\eps \le 1$, $\sqrt{1 + \eps} \le 1 + \eps$ and
+$\sqrt{1 - \eps} \ge 1 - \eps$, and $(1 \pm \eps)^2 \subseteq 1 \pm 3\eps$.}
+
+\begin{theorem}[Gaussian matrices are subspace embeddings]
+  \label{L01:thm:gaussian-se}
+  Let $m = O(d/\eps^2)$ (with a large enough constant) and let $S$ be an $m
+  \times n$ matrix of i.i.d.\ $\mathcal{N}(0, 1/m)$ random variables. For any
+  fixed $A \in \R^{n \times d}$, with probability at least $1 - 2^{-\Theta(d)}$,
+  $S$ is an $\eps$-subspace embedding for $A$.
+\end{theorem}
+
+The rest of this section proves \cref{L01:thm:gaussian-se}.
+
+\subsubsection{Simplifications}
+
+\added{We can assume that the columns of $A$ are orthonormal, since we prove
+the claim for all $x$ at once. The set $\{Ax: x \in \R^d\}$ is the column span
+of $A$, which equals $\{Uz : z \in \R^{r}\}$ for a matrix $U$ with
+$r = \rank(A) \le d$ orthonormal columns. So \eqref{L01:eq:subspace-embedding}
+for $U$ and all $z$ is the same statement as for $A$ and all $x$.} We can also
+assume that $x$ is a unit vector, since both sides
+of~\eqref{L01:eq:subspace-embedding} scale linearly with $x$. If $A$ has
+orthonormal columns and $\norm{x}_2 = 1$, then $\norm{Ax}_2 = \norm{x}_2 = 1$,
+so we want to show that $\norm{SAx}_2 = 1 \pm \eps$, or in squared form
+$\norm{SAx}_2^2 = (1 \pm \eps)^2$, simultaneously for all unit $x$.
+
+\subsubsection{Properties of Gaussians}
+
+\begin{lemma}
+  \label{L01:lem:gaussian-sum}
+  If $X \sim \mathcal{N}(0, a^2)$ and $Y \sim \mathcal{N}(0, b^2)$ are
+  independent, then $Z = X + Y \sim \mathcal{N}(0, a^2 + b^2)$.
+\end{lemma}
+
+\begin{proof}
+  The probability density function $f_Z$ of $Z$ is the convolution of the
+  densities $f_X$ and $f_Y$ of $X$ and $Y$:
+  \begin{align*}
+    f_Z(z) &= \int f_X(z - y) f_Y(y) \, dy
+    = \int \frac{1}{a \sqrt{2\pi}} \exp\Bigl( -\frac{(z - y)^2}{2a^2} \Bigr)
+      \frac{1}{b \sqrt{2\pi}} \exp\Bigl( -\frac{y^2}{2b^2} \Bigr) dy \\
+    &= \int \frac{1}{2\pi ab} \exp\Bigl( -\frac{(z - y)^2}{2a^2}
+      - \frac{y^2}{2b^2} \Bigr) dy
+    = \frac{1}{\sqrt{a^2 + b^2} \sqrt{2\pi}} \int
+      \frac{\sqrt{a^2 + b^2}}{ab \sqrt{2\pi}}
+      \exp\Bigl( -\frac{(z - y)^2}{2a^2} - \frac{y^2}{2b^2} \Bigr) dy .
+  \end{align*}
+  A calculation (completing the square in $y$) shows that
+  \[
+    -\frac{(z - y)^2}{2a^2} - \frac{y^2}{2b^2}
+    = -\frac{z^2}{2(a^2 + b^2)}
+      - \frac{\bigl( y - \frac{b^2 z}{a^2 + b^2} \bigr)^2}
+             {2 \frac{(ab)^2}{a^2 + b^2}} .
+  \]
+  This splits the exponential into two Gaussian densities:
+  \[
+    f_Z(z) = \underbrace{\frac{1}{\sqrt{a^2 + b^2} \sqrt{2\pi}}
+      \exp\Bigl( -\frac{z^2}{2(a^2 + b^2)} \Bigr)}_{\text{density of }
+      \mathcal{N}(0, a^2 + b^2)}
+    \int \underbrace{\frac{\sqrt{a^2 + b^2}}{ab \sqrt{2\pi}}
+      \exp\Biggl( -\frac{\bigl( y - \frac{b^2 z}{a^2 + b^2} \bigr)^2}
+                        {2 \frac{(ab)^2}{a^2 + b^2}} \Biggr)}_{\text{density of }
+      \mathcal{N}\left( \frac{b^2 z}{a^2 + b^2}, \frac{(ab)^2}{a^2 + b^2}
+      \right)} dy .
+  \]
+  A probability density integrates to $1$ over $(-\infty, \infty)$, so
+  \[
+    f_Z(z) = \frac{1}{\sqrt{a^2 + b^2} \sqrt{2\pi}}
+      \exp\Bigl( -\frac{z^2}{2(a^2 + b^2)} \Bigr) \cdot 1 . \qedhere
+  \]
+\end{proof}
+
+\added{By induction, and since $cX \sim \mathcal{N}(0, c^2 a^2)$ for a constant
+$c$, a linear combination $\sum_j c_j X_j$ of independent $X_j \sim
+\mathcal{N}(0, a^2)$ is distributed as $\mathcal{N}(0, a^2 \sum_j c_j^2)$.}
+
+\begin{fact}
+  \label{L01:fact:rg-density}
+  If $g \sim \mathcal{N}(0, I_n)$ is an $n$-dimensional vector of i.i.d.\
+  $\mathcal{N}(0, 1)$ random variables and $R$ is a fixed invertible $n \times
+  n$ matrix, then the probability density function of $Rg$ is
+  \[
+    f(x) = \frac{1}{\det(RR^\top)^{1/2} (2\pi)^{n/2}}
+      \exp\Bigl( -\frac{x^\top (RR^\top)^{-1} x}{2} \Bigr),
+  \]
+  where $RR^\top$ is the covariance matrix.
+\end{fact}
+
+\begin{remark}[Rotational invariance]
+  If $R$ is a rotation (an orthogonal matrix), then $RR^\top = I$, so the
+  density of $Rg$ is $(2\pi)^{-n/2} \exp(-x^\top x / 2)$: $Rg$ and $g$ have the
+  same distribution. The same holds for any rescaling $cg$ of $g$.
+\end{remark}
+
+\begin{lemma}[Orthogonal implies independent]
+  \label{L01:lem:orth-indep}
+  If $u, v \in \R^n$ satisfy $\inner{u}{v} = 0$, then $\inner{g}{u}$ and
+  $\inner{g}{v}$ are independent, where $g \sim \mathcal{N}(0, I_n)$. The same
+  holds for any rescaling $cg$; in particular, for each row of $S$, which is
+  distributed as $g^\top / \sqrt{m}$.
+\end{lemma}
+
+\begin{proof}
+  Since $\inner{u}{v} = 0$, we can choose a rotation $R$ such that
+  \[
+    Ru = \alpha e_1 = \alpha (1, 0, \ldots, 0)
+    \quad\text{and}\quad
+    Rv = \beta e_2 = \beta (0, 1, 0, \ldots, 0),
+  \]
+  where $\alpha = \norm{u}_2$ and $\beta = \norm{v}_2$. Rotations preserve inner
+  products, so with $h = Rg$,
+  \[
+    \inner{g}{u} = \inner{Rg}{Ru} = \inner{h}{\alpha e_1} = \alpha h_1
+    \quad\text{and}\quad
+    \inner{g}{v} = \inner{Rg}{Rv} = \inner{h}{\beta e_2} = \beta h_2 .
+  \]
+  By rotational invariance, $h$ is again a vector of i.i.d.\ $\mathcal{N}(0,
+  1)$ random variables, so $h_1$ and $h_2$ are independent by definition.
+\end{proof}
+
+\begin{lemma}
+  \label{L01:lem:sa-gaussian}
+  Let $S$ be an $m \times n$ matrix of i.i.d.\ $\mathcal{N}(0, 1/m)$ random
+  variables, and let $A \in \R^{n \times d}$ have orthonormal columns. Then
+  $SA$ is an $m \times d$ matrix of i.i.d.\ $\mathcal{N}(0, 1/m)$ random
+  variables.
+\end{lemma}
+
+\begin{proof}
+  The rows of $S$ are independent, so the rows of $SA$ are independent. Write
+  a row of $S$ as $g^\top / \sqrt{m}$ with $g \sim \mathcal{N}(0, I_n)$; the
+  corresponding row of $SA$ is
+  \[
+    \frac{1}{\sqrt{m}} \bigl( \inner{g}{A_{*,1}}, \ldots, \inner{g}{A_{*,d}}
+    \bigr).
+  \]
+  Each entry $\inner{g}{A_{*,i}} / \sqrt{m} = \sum_j (g_j / \sqrt{m}) A_{ji}$
+  is a sum of independent $\mathcal{N}(0, 1/m)$ random variables scaled by the
+  entries $A_{ji}$, so by \cref{L01:lem:gaussian-sum} it is distributed as
+  $\mathcal{N}(0, \norm{A_{*,i}}_2^2 / m) = \mathcal{N}(0, 1/m)$, since
+  $\norm{A_{*,i}}_2 = 1$. Finally, since the columns of $A$ are orthonormal,
+  \cref{L01:lem:orth-indep} implies that any two entries of a row are
+  independent. \added{Note that pairwise independence alone does not give
+  independence of all $d$ entries, but the proof of \cref{L01:lem:orth-indep}
+  does. We extend the columns of $A$ to an orthonormal basis of $\R^n$ and let
+  $R$ be the rotation mapping $A_{*,i}$ to $e_i$ for all $i$ at once. Then
+  $\inner{g}{A_{*,i}} = \inner{Rg}{e_i} = h_i$ for $i \in [d]$, where $h = Rg$
+  has i.i.d.\ $\mathcal{N}(0, 1)$ entries, so the entries of a row are mutually
+  independent.} Therefore all the entries of $SA$ are independent.
+\end{proof}
+
+\begin{lemma}
+  \label{L01:lem:expectation}
+  Let $S$ be an $m \times n$ matrix of i.i.d.\ $\mathcal{N}(0, 1/m)$ random
+  variables, and let $A \in \R^{n \times d}$ have orthonormal columns. Then for
+  any fixed unit vector $x \in \R^d$,
+  \[
+    \E\bigl[ \norm{SAx}_2^2 \bigr] = 1 .
+  \]
+\end{lemma}
+
+\begin{proof}
+  Write $w_i^\top$ for the $i$-th row of $SA$, so that
+  \[
+    \norm{SAx}_2^2 = \sum_{i \in [m]} \inner{w_i}{x}^2 .
+  \]
+  By \cref{L01:lem:sa-gaussian}, $w_i$ has i.i.d.\ $\mathcal{N}(0, 1/m)$
+  entries, so $\inner{w_i}{x} \sim \mathcal{N}(0, \norm{x}_2^2 / m) =
+  \mathcal{N}(0, 1/m)$, and $\E[\inner{w_i}{x}^2] = 1/m$. By linearity of
+  expectation,
+  \[
+    \E\Bigl[ \sum_{i \in [m]} \inner{w_i}{x}^2 \Bigr]
+    = \sum_{i \in [m]} \E\bigl[ \inner{w_i}{x}^2 \bigr]
+    = \sum_{i \in [m]} \frac{1}{m} = 1 . \qedhere
+  \]
+\end{proof}
+
+So $\norm{SAx}_2^2$ has the right expectation. Next we show that it is
+concentrated around its expectation.
+
+\subsubsection{Concentration for a fixed vector: the JL lemma}
+
+\begin{fact}[Tail bounds for $\chi^2$ random variables]
+  \label{L01:fact:chi-squared}
+  Let $h_1, \ldots, h_m$ be i.i.d.\ $\mathcal{N}(0, 1)$ random variables. Then
+  $G = \sum_{i=1}^m h_i^2$ is a $\chi^2$ random variable (with $m$ degrees of
+  freedom), and for every $t > 0$,
+  \begin{align*}
+    \Pr\bigl[ G \ge m + 2\sqrt{mt} + 2t \bigr] &\le e^{-t}, \\
+    \Pr\bigl[ G \le m - 2\sqrt{mt} \bigr] &\le e^{-t}.
+  \end{align*}
+\end{fact}
+
+\begin{theorem}[Johnson--Lindenstrauss]
+  \label{L01:thm:jl}
+  Let $S$ be an $m \times n$ matrix of i.i.d.\ $\mathcal{N}(0, 1/m)$ random
+  variables, let $A \in \R^{n \times d}$ have orthonormal columns, and let $x
+  \in \R^d$ be a fixed unit vector. For $0 < \eps \le 1$,
+  \[
+    \Pr\bigl[ \norm{SAx}_2^2 \in 1 \pm \eps \bigr]
+    \ge 1 - 2 e^{-\eps^2 m / 16} .
+  \]
+  In particular, if $m = \Theta(\eps^{-2} \log(1/\delta))$ this probability is
+  at least $1 - \delta$, and if $m = \Theta(d/\eps^2)$ it is at least $1 -
+  2^{-\Theta(d)}$.
+\end{theorem}
+
+\begin{proof}
+  Take $t = \eps^2 m / 16$ in \cref{L01:fact:chi-squared}. Then $2\sqrt{mt} =
+  \eps m / 2$ and $2t = \eps^2 m / 8$, so
+  \begin{align*}
+    \Pr\Bigl[ G \ge m + \frac{\eps m}{2} + \frac{\eps^2 m}{8} \Bigr]
+      &\le e^{-\eps^2 m / 16}, \\
+    \Pr\Bigl[ G \le m - \frac{\eps m}{2} \Bigr] &\le e^{-\eps^2 m / 16}.
+  \end{align*}
+  Since $\eps m / 2 + \eps^2 m / 8 \le \eps m$, these two bounds give
+  \[
+    \Pr\bigl[ G \in m (1 \pm \eps) \bigr] \ge 1 - 2 e^{-\eps^2 m / 16} .
+  \]
+  Now $\norm{SAx}_2^2 = \sum_{i \in [m]} \inner{w_i}{x}^2$, where the
+  $\inner{w_i}{x}$ are i.i.d.\ $\mathcal{N}(0, 1/m)$ (proof of
+  \cref{L01:lem:expectation}). So $\norm{SAx}_2^2$ has the same distribution as
+  $G/m$, and
+  \[
+    \Pr\bigl[ \norm{SAx}_2^2 \in 1 \pm \eps \bigr]
+    = \Pr\Bigl[ \frac{G}{m} \in 1 \pm \eps \Bigr]
+    \ge 1 - 2 e^{-\eps^2 m / 16} .
+  \]
+  With $m = \Theta(\eps^{-2} \log(1/\delta))$ the failure probability is at
+  most $\delta$; with $m = \Theta(d/\eps^2)$ it is $2^{-\Theta(d)}$.
+\end{proof}
+
+\Cref{L01:thm:jl} holds for a single fixed $x$. We cannot simply take a union
+bound over all $x \in \R^d$: there are infinitely many of them. Instead we use
+a \emph{net argument}, which lets us reason about a finite set of vectors.
+
+\subsubsection{Nets}
+
+\begin{definition}[$\gamma$-net]
+  Consider the unit sphere $\mathbb{S}^{d-1} = \{x \in \R^d : \norm{x}_2 =
+  1\}$. A subset $N \subseteq \mathbb{S}^{d-1}$ is a \emph{$\gamma$-net} if for
+  every $x \in \mathbb{S}^{d-1}$ there is a $y \in N$ with $\norm{x - y}_2 \le
+  \gamma$.
+\end{definition}
+
+A net can be constructed greedily: start with $N = \emptyset$, and while there
+is a point $x \in \mathbb{S}^{d-1}$ with $\norm{x - y}_2 > \gamma$ for all $y
+\in N$, add $x$ to $N$.
+
+\begin{lemma}
+  \label{L01:lem:net-size}
+  For $\gamma > 0$, the greedy construction terminates, and it outputs a
+  $\gamma$-net $N$ with
+  \[
+    \abs{N} \le \frac{(1 + \gamma/2)^d}{(\gamma/2)^d} .
+  \]
+  In particular, for $\gamma = 1/2$ we get a $\tfrac12$-net with $\abs{N} \le
+  5^d$.
+\end{lemma}
+
+\begin{proof}
+  Every point added to $N$ is at distance more than $\gamma$ from all points
+  added before it, so the points of $N$ are pairwise at distance more than
+  $\gamma$. Place a ball $B(x, \gamma/2)$ of radius $\gamma/2$ around each $x
+  \in N$. These balls are pairwise disjoint: if $B(x, \gamma/2)$ and $B(y,
+  \gamma/2)$ intersected, then $\norm{x - y}_2 \le \gamma$, contradicting the
+  rule for adding the later of the two points. Every net point is at distance
+  $1$ from the origin $0^d$, so by the triangle inequality every ball $B(x,
+  \gamma/2)$ is contained in the ball $B(0^d, 1 + \gamma/2)$.
+
+  The ratio of the volume of a $d$-dimensional ball of radius $1 + \gamma/2$ to
+  that of a $d$-dimensional ball of radius $\gamma/2$ is the ratio of the radii
+  raised to the $d$-th power, $(1 + \gamma/2)^d / (\gamma/2)^d$. Since the
+  disjoint balls fit inside $B(0^d, 1 + \gamma/2)$, at most this many points
+  are ever added to $N$, so the construction terminates, and when it does every
+  point of $\mathbb{S}^{d-1}$ is within distance $\gamma$ of $N$. For $\gamma =
+  1/2$ the bound is $(5/4)^d / (1/4)^d = 5^d$.
+\end{proof}
+
+A net for the sphere induces a net for the unit vectors of the column span of
+$A$.
+
+\begin{claim}
+  \label{L01:clm:subspace-net}
+  Let $A$ have orthonormal columns, let $N$ be a $\gamma$-net for
+  $\mathbb{S}^{d-1}$, and let $M = \{Ax : x \in N\} \subseteq \R^n$, so that
+  $\abs{M} \le \abs{N}$. For every $x \in \mathbb{S}^{d-1}$ there is a $y \in M$
+  with $\norm{Ax - y}_2 \le \gamma$.
+\end{claim}
+
+\begin{proof}
+  Let $x' \in N$ be such that $\norm{x - x'}_2 \le \gamma$. Since the columns
+  of $A$ are orthonormal,
+  \[
+    \norm{Ax - Ax'}_2 = \norm{x - x'}_2 \le \gamma,
+  \]
+  so we can take $y = Ax'$.
+\end{proof}
+
+\subsubsection{From a fixed vector to all vectors}
+
+By \cref{L01:thm:jl} with $m = \Theta(d/\eps^2)$, for a fixed unit vector $x$,
+$\Pr[\norm{SAx}_2^2 \in 1 \pm \eps] \ge 1 - 2^{-\Theta(d)}$. For a fixed pair of
+unit vectors $x, x'$, a union bound shows that $\norm{SAx}_2^2$,
+$\norm{SAx'}_2^2$ and $\norm{SA(x - x')}_2^2$ are all preserved up to a factor
+$1 \pm \eps$, with probability $1 - 2^{-\Theta(d)}$. Although $x - x'$ is not a
+unit vector, we can apply \cref{L01:thm:jl} to the fixed unit vector
+$(x - x') / \norm{x - x'}_2$, which gives
+\[
+  \Pr\Bigl[ \norm*{\frac{SA(x - x')}{\norm{x - x'}_2}}_2^2 \in 1 \pm \eps
+  \Bigr] \ge 1 - 2^{-\Theta(d)},
+\]
+that is,
+\[
+  \Pr\bigl[ \norm{SA(x - x')}_2^2 \in (1 \pm \eps) \norm{x - x'}_2^2 \bigr]
+  \ge 1 - 2^{-\Theta(d)} ,
+\]
+and $\norm{x - x'}_2 \le 2$ since $x$ and $x'$ are unit vectors.
+
+\begin{claim}
+  \label{L01:clm:inner-products}
+  If $x, x' \in \R^d$ are fixed unit vectors, then
+  \[
+    \Pr\bigl[ \inner{SAx}{SAx'} = \inner{Ax}{Ax'} \pm O(\eps) \bigr]
+    \ge 1 - 2^{-\Theta(d)} .
+  \]
+\end{claim}
+
+\begin{proof}
+  Expanding $\norm{u - v}_2^2$,
+  \begin{align*}
+    2 \inner{SAx}{SAx'} &= \norm{SAx}_2^2 + \norm{SAx'}_2^2
+      - \norm{SA(x - x')}_2^2, \\
+    2 \inner{Ax}{Ax'} &= \norm{Ax}_2^2 + \norm{Ax'}_2^2 - \norm{A(x - x')}_2^2 .
+  \end{align*}
+  Subtracting the second line from the first,
+  \begin{align*}
+    2 \bigl( \inner{SAx}{SAx'} - \inner{Ax}{Ax'} \bigr)
+    &= \bigl( \norm{SAx}_2^2 - \norm{Ax}_2^2 \bigr)
+      + \bigl( \norm{SAx'}_2^2 - \norm{Ax'}_2^2 \bigr) \\
+    &\quad + \bigl( \norm{A(x - x')}_2^2 - \norm{SA(x - x')}_2^2 \bigr).
+  \end{align*}
+  With probability $1 - 2^{-\Theta(d)}$, all three norms are preserved as
+  above, and since $\norm{Ax}_2 = \norm{Ax'}_2 = 1$ and $\norm{A(x - x')}_2 =
+  \norm{x - x'}_2$,
+  \[
+    2 \bigl( \inner{SAx}{SAx'} - \inner{Ax}{Ax'} \bigr)
+    = \pm \eps \pm \eps \pm \eps \norm{x - x'}_2^2 .
+  \]
+  Since $\norm{x - x'}_2 \le 2$, this gives $\inner{SAx}{SAx'} -
+  \inner{Ax}{Ax'} = \pm O(\eps)$.
+\end{proof}
+
+Now take a union bound over the points of a $\tfrac12$-net $M = \{Ax : x \in
+N\}$, built from a $\tfrac12$-net $N$ of size at most $5^d$
+(\cref{L01:lem:net-size}). There are at most $(5^d)^2 = 25^d$ pairs of net
+points (including pairs $y = y'$), and choosing the constant in $m =
+\Theta(d/\eps^2)$ large enough makes the failure probability for each pair at
+most $50^{-d}$. Therefore
+\begin{equation}
+  \label{L01:eq:net-event}
+  \Pr\bigl[ \forall y, y' \in M:\ \inner{Sy}{Sy'} = \inner{y}{y'} \pm O(\eps)
+  \bigr] \ge 1 - 25^d \cdot 50^{-d} = 1 - 2^{-d} .
+\end{equation}
+For the rest of the proof we condition on this event. By linearity, if it holds
+for $y, y' \in M$, then for any scalars $\alpha, \beta$,
+\begin{equation}
+  \label{L01:eq:scaled-net}
+  \inner{S \alpha y}{S \beta y'} = \alpha \beta \inner{Sy}{Sy'}
+  = \alpha \beta \inner{y}{y'} \pm O(\eps \abs{\alpha \beta})
+  = \inner{\alpha y}{\beta y'} \pm O(\eps \abs{\alpha \beta}) .
+\end{equation}
+
+Now let $y = Ax$ for an arbitrary $x \in \mathbb{S}^{d-1}$. Then $y$ is a unit
+vector in the column span of $A$, but it is not necessarily a net point. We
+write $y$ as a combination of scaled net points, and then evaluate
+$\norm{Sy}_2^2$ through this combination. Let $\gamma = 1/2$.
+\begin{itemize}
+  \item Choose $y_1 \in M$ with $\norm{y - y_1}_2 \le \gamma$
+    (\cref{L01:clm:subspace-net}).
+  \item Choose $\alpha$ with $\norm{\alpha (y - y_1)}_2 = 1$\added{; then
+    $\alpha \ge 1/\gamma$ (if $y = y_1$, then $\alpha$ is infinite and we stop,
+    with $y = y_1$)}.
+  \item Choose $y_2' \in M$ with $\norm{\alpha (y - y_1) - y_2'}_2 \le \gamma$.
+    Then
+    \[
+      \norm*{y - y_1 - \frac{y_2'}{\alpha}}_2 \le \frac{\gamma}{\alpha} \le
+      \gamma^2 .
+    \]
+  \item Set $y_2 = y_2' / \alpha$, and repeat with $y - y_1 - y_2$ in place of
+    $y - y_1$.
+\end{itemize}
+By induction, this produces $y_1, y_2, y_3, \ldots$, each a scalar multiple of
+a point of $M$, such that for every integer $i \ge 1$,
+\begin{equation}
+  \label{L01:eq:residual}
+  \norm{y - y_1 - y_2 - \cdots - y_i}_2 \le \gamma^i .
+\end{equation}
+By the triangle inequality and~\eqref{L01:eq:residual} (with the empty sum for
+$i = 1$, where $\norm{y}_2 = 1 = \gamma^0$),
+\begin{align*}
+  \norm{y_i}_2
+  &= \norm{(y - y_1 - \cdots - y_{i-1}) - (y - y_1 - \cdots - y_i)}_2 \\
+  &\le \norm{y - y_1 - \cdots - y_{i-1}}_2 + \norm{y - y_1 - \cdots - y_i}_2
+  \le \gamma^{i-1} + \gamma^i \le 2 \gamma^{i-1} .
+\end{align*}
+Therefore $y = \sum_{i=1}^\infty y_i$, and the series converges.
+
+\begin{proof}[Proof of \cref{L01:thm:gaussian-se}]
+  Condition on the event in~\eqref{L01:eq:net-event}, which has probability at
+  least $1 - 2^{-d}$. Let $x \in \mathbb{S}^{d-1}$ and $y = Ax$, so that $SAx =
+  Sy$, and write $y = \sum_i y_i$ as above. Then
+  \begin{align*}
+    \norm{Sy}_2^2 &= \norm*{S \sum_i y_i}_2^2
+    = \sum_i \norm{Sy_i}_2^2 + 2 \sum_{i < j} \inner{Sy_i}{Sy_j} \\
+    &= \sum_i \norm{y_i}_2^2 + 2 \sum_{i < j} \inner{y_i}{y_j}
+      \pm O(\eps) \sum_{i,j} \norm{y_i}_2 \norm{y_j}_2 \\
+    &= \sum_i \norm{y_i}_2^2 + 2 \sum_{i < j} \inner{y_i}{y_j} \pm O(\eps)
+    = \norm*{\sum_i y_i}_2^2 \pm O(\eps)
+    = \norm{y}_2^2 \pm O(\eps)
+    = 1 \pm O(\eps),
+  \end{align*}
+  where the second line applies~\eqref{L01:eq:scaled-net} to every pair
+  $y_i, y_j$ (each $y_i$ is a scalar multiple of a point of $M$, and the
+  absolute value of the scalar is $\norm{y_i}_2$). The third line uses that
+  $\sum_{i,j} \norm{y_i}_2 \norm{y_j}_2 = O(1)$, by a geometric series:
+  \[
+    \sum_{i,j} \norm{y_i}_2 \norm{y_j}_2
+    = \Bigl( \sum_i \norm{y_i}_2 \Bigr) \Bigl( \sum_j \norm{y_j}_2 \Bigr)
+    \le \Bigl( \sum_{i \ge 1} 2 \gamma^{i-1} \Bigr)^2
+    = \Bigl( \frac{2}{1 - \gamma} \Bigr)^2 = 16 .
+  \]
+  So $\norm{SAx}_2^2 = 1 \pm O(\eps)$ for every unit vector $x$, and replacing
+  $\eps$ by $\eps / c$ for a suitable constant $c$ (which changes $m$ only by a
+  constant factor) gives $\norm{SAx}_2^2 = 1 \pm \eps$. Since both sides are
+  homogeneous in $x$, $\norm{SAx}_2^2 = (1 \pm \eps) \norm{Ax}_2^2$ for all $x
+  \in \R^d$, and taking square roots, $\norm{SAx}_2 = (1 \pm \eps)
+  \norm{Ax}_2$ for all $x$.
+\end{proof}
+
+\subsection{Back to regression}
+\label{L01:sec:regression-again}
+
+We showed that $S$ is a subspace embedding: simultaneously for all $x$,
+$\norm{SAx}_2 = (1 \pm \eps) \norm{Ax}_2$. Now we return to the
+goal~\eqref{L01:eq:goal} of the sketch-and-solve method.
+
+\begin{theorem}
+  \label{L01:thm:regression}
+  Let $S$ be an $m \times n$ matrix of i.i.d.\ $\mathcal{N}(0, 1/m)$ random
+  variables with $m = O(d/\eps^2)$, and let
+  \[
+    \tilde{x} = \argmin_x \norm{S(Ax - b)}_2 .
+  \]
+  Then, with probability at least $1 - 2^{-\Theta(d)}$,
+  \[
+    \norm{A\tilde{x} - b}_2 \le (1 + O(\eps)) \min_x \norm{Ax - b}_2 .
+  \]
+\end{theorem}
+
+\begin{proof}
+  Consider the subspace $L$ spanned by the columns of $A$ together with $b$,
+  of dimension at most $d + 1$. By \cref{L01:thm:gaussian-se} (applied to the
+  $n \times (d+1)$ matrix $[A, b]$), with probability $1 - 2^{-\Theta(d)}$,
+  $\norm{Sy}_2 = (1 \pm \eps) \norm{y}_2$ for every $y \in L$; in particular
+  $\norm{S(Ax - b)}_2 = (1 \pm \eps) \norm{Ax - b}_2$ for all $x$. Let $x^* =
+  \argmin_x \norm{Ax - b}_2$ and $\tilde{x} = \argmin_x \norm{(SA)x - (Sb)}_2$.
+  Then
+  \begin{align*}
+    \norm{A\tilde{x} - b}_2
+    &\le \frac{1}{1 - \eps} \norm{SA\tilde{x} - Sb}_2
+    \le \frac{1}{1 - \eps} \norm{SAx^* - Sb}_2 \\
+    &\le \frac{1 + \eps}{1 - \eps} \norm{Ax^* - b}_2
+    \le (1 + O(\eps)) \norm{Ax^* - b}_2 . \qedhere
+  \end{align*}
+\end{proof}
+
+As a result, the sketch-and-solve method computes a good approximation to least
+squares with high probability: given $SA$ and $Sb$, the problem $\argmin_x
+\norm{(SA)x - (Sb)}_2$ can be solved in $\poly(d/\eps)$ time, where $d \ll n$.
+\added{The only remaining problem is that computing $SA$ for a Gaussian $S$ is
+slow: it takes $O(nd^2)$ time for constant $\eps$. In \cref{chap:L02} we
+will replace $S$ by a structured matrix for which $SA$ can be computed much
+faster.}

@@ -1,0 +1,120 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{preamble}[2026/11/26 Algorithms for Big Data notes preamble]
+
+\RequirePackage[letterpaper,margin=1in]{geometry}
+\RequirePackage[T1]{fontenc}
+\RequirePackage{lmodern}
+\RequirePackage{microtype}
+
+\RequirePackage{amsmath}
+\RequirePackage{amssymb}
+\RequirePackage{amsthm}
+\RequirePackage{mathtools}
+
+\RequirePackage{xcolor}
+\RequirePackage{graphicx}
+\RequirePackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing}
+\RequirePackage{enumitem}
+\RequirePackage{booktabs}
+\RequirePackage{algorithm}
+\RequirePackage{algpseudocode}
+
+\RequirePackage[colorlinks,citecolor=blue,bookmarks=true,bookmarksnumbered=true]{hyperref}
+\RequirePackage[capitalize,nameinlink]{cleveref}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{claim}[theorem]{Claim}
+\newtheorem{fact}[theorem]{Fact}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\crefname{claim}{Claim}{Claims}
+\crefname{fact}{Fact}{Facts}
+\crefname{algorithm}{Algorithm}{Algorithms}
+\crefname{section}{Lecture}{Lectures}
+\crefname{figure}{Figure}{Figures}
+\def\sg@crefthmalias#1{%
+  \AddToHook{env/#1/begin}{\@namedef{cref@theorem@alias}{#1}}}
+\sg@crefthmalias{lemma}\sg@crefthmalias{corollary}\sg@crefthmalias{proposition}\sg@crefthmalias{claim}\sg@crefthmalias{fact}\sg@crefthmalias{definition}\sg@crefthmalias{example}\sg@crefthmalias{remark}
+
+\numberwithin{equation}{section}
+\numberwithin{algorithm}{section}
+
+\newcounter{algorithmicH}
+\let\BDNoldalgorithmic\algorithmic
+\renewcommand{\algorithmic}{\stepcounter{algorithmicH}\BDNoldalgorithmic}
+\def\theHALG@line{ALG@line.\thealgorithmicH.\arabic{ALG@line}}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\N}{\mathbb{N}}
+
+\newcommand{\eps}{\varepsilon}
+
+\DeclareMathOperator*{\E}{\mathbb{E}}
+\DeclareMathOperator{\Var}{Var}
+
+\DeclarePairedDelimiter{\norm}{\lVert}{\rVert}
+\DeclarePairedDelimiter{\abs}{\lvert}{\rvert}
+\DeclarePairedDelimiter{\ceil}{\lceil}{\rceil}
+\DeclarePairedDelimiter{\floor}{\lfloor}{\rfloor}
+\DeclarePairedDelimiterX{\inner}[2]{\langle}{\rangle}{#1, #2}
+
+\DeclareMathOperator{\poly}{poly}
+\DeclareMathOperator{\polylog}{polylog}
+\DeclareMathOperator{\nnz}{nnz}
+\DeclareMathOperator{\rank}{rank}
+\DeclareMathOperator{\tr}{tr}
+\DeclareMathOperator{\sgn}{sgn}
+\DeclareMathOperator{\diag}{diag}
+\DeclareMathOperator{\Span}{span}
+\DeclareMathOperator{\median}{median}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\newcommand{\OPT}{\mathrm{OPT}}
+\newcommand{\1}{\mathbf{1}}
+
+\newcommand{\chaptersource}[1]{%
+  \begingroup\noindent\small\itshape #1\par\endgroup
+  \bigskip}
+
+\DeclareRobustCommand{\unclear}[1]{%
+  \ifmmode{#1}^{\text{?}}\else{#1}\textsuperscript{?}\fi}
+
+\newcommand{\figneeded}[1]{%
+  \begin{center}
+    \fbox{\parbox{0.85\linewidth}{\small\textbf{Figure needed.} #1}}%
+  \end{center}}
+
+\newcommand{\slideref}[2]{\textup{[Lecture~#1 slides, p.~#2]}}
+
+\ifdefined\reviewbuild
+  \newcommand{\addedsymbol}{\normalfont\normalsize\textcolor{blue}{\textbf{+}}}
+  \newcommand{\addedmark}{%
+    \ifvmode
+      \ifinner\else\marginpar{\addedsymbol}\fi
+    \else
+      \vadjust{\vbox to 0pt{\vss
+        \hbox to \hsize{\hss\rlap{\hskip\marginparsep\addedsymbol}}%
+        \kern\dp\strutbox}}%
+    \fi}
+  \DeclareRobustCommand{\added}[1]{\addedmark{\color{blue}#1}}
+\else
+  \DeclareRobustCommand{\added}[1]{#1}
+\fi
+
+\pdfstringdefDisableCommands{%
+  \def\added#1{#1}%
+  \def\unclear#1{#1?}%
+  \def\eps{epsilon}%
+}
+
+\endinput

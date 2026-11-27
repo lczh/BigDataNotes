@@ -1,0 +1,602 @@
+\section{Estimating the Number of Non-Zeros, and Information Theory}
+\label{chap:L10}
+\chaptersource{Lecture~10, November 12, 2020, by David P.~Woodruff.
+Compiled from the scribe notes of Zheng Xu (first half) and Sylvia Zhang
+(second half), and from the lecture slides.}
+
+\subsection{Estimating the number of non-zero entries}
+\label{L10:sec:l0}
+
+For the stream vector $x \in \Z^n$ (\cref{chap:L07}) we want to estimate
+\[
+  \norm{x}_0 = \abs{\{ i : x_i \neq 0 \}} ,
+\]
+the number of non-zero entries of $x$ (usually called the $\ell_0$ norm,
+although it is not a norm). As usual, we want to output a number $Z$ with
+\[
+  (1 - \eps) \norm{x}_0 \le Z \le (1 + \eps) \norm{x}_0
+\]
+with probability at least $9/10$, and we would like to use $O((\log n) /
+\eps^2)$ bits of space.
+
+In the simpler case $\norm{x}_0 = O(1/\eps^2)$, we can recover $x$ exactly,
+using either the algorithm based on a Vandermonde matrix for recovering a
+$k$-sparse vector (\cref{chap:L07}) or CountSketch (the tail guarantee of
+\cref{chap:L09}), with $k = O(1/\eps^2)$, and then count its non-zero entries.
+But we also want an algorithm when $\norm{x}_0 \gg 1/\eps^2$. We will sample
+coordinates of $x$ and solve the problem on the sampled vector.
+
+\subsubsection{Estimation given a rough estimate}
+\label{L10:sec:rough}
+
+Suppose we are given an estimate $Z$ with $Z \le \norm{x}_0 \le 2Z$. Given
+this information, we want to sample coordinates of $x$ so that the sampled
+vector has $O(1/\eps^2)$ non-zero entries. We independently sample each
+coordinate of $x$ with probability $p = 100 / (Z \eps^2)$. Let $Y_i$ be the
+indicator random variable of the event that coordinate $i$ is sampled, and let
+$y$ be the vector $x$ restricted to the coordinates $i$ with $Y_i = 1$. Then
+\begin{align*}
+  \E[\norm{y}_0]
+  &= \sum_{i \colon x_i \neq 0} \E[Y_i]
+  = p \norm{x}_0
+  = \frac{100}{Z \eps^2} \norm{x}_0
+  \in \Big[ \frac{100}{\eps^2}, \frac{200}{\eps^2} \Big] , \\
+  \Var[Y_i] &\le \E[Y_i^2] = \Pr[Y_i = 1] = p , \\
+  \Var[\norm{y}_0]
+  &= \sum_{i \colon x_i \neq 0} \Var[Y_i]
+  \le p \norm{x}_0
+  \le \frac{200}{\eps^2} .
+\end{align*}
+By Chebyshev's inequality,
+\[
+  \Pr\Big[ \big\lvert \norm{y}_0 - \E[\norm{y}_0] \big\rvert >
+    \frac{100}{\eps} \Big]
+  \le \frac{\Var[\norm{y}_0] \, \eps^2}{100^2}
+  \le \frac{1}{50} .
+\]
+Thus, with probability at least $49/50$, $\norm{y}_0 \in \E[\norm{y}_0] \pm
+100/\eps$, and since $\E[\norm{y}_0] \ge 100/\eps^2$, this means $\norm{y}_0 =
+(1 \pm \eps) \E[\norm{y}_0] = (1 \pm \eps) p \norm{x}_0$. In particular $y$ has
+$O(1/\eps^2)$ non-zero entries, so we can compute $\norm{y}_0$ exactly using
+sparse recovery or CountSketch, run on the updates to the sampled coordinates.
+Multiplying by $1/p$, we get $\frac{1}{p} \norm{y}_0 \in (1 \pm \eps)
+\norm{x}_0$.
+
+\subsubsection{Finding the right guess}
+\label{L10:sec:guess}
+
+But we do not know $Z$. Because $0 \le \norm{x}_0 \le n$, there are $O(\log n)$
+powers of $2$ in the range, so we guess $Z$ in powers of $2$ and run the
+algorithm in parallel for all $O(\log n)$ guesses. The $i$-th guess $Z = 2^i$
+corresponds to sampling each coordinate with probability
+\[
+  p_i = \min\Big( 1, \frac{100}{2^i \eps^2} \Big) .
+\]
+Let $S_i$ be the set of coordinates sampled for $Z = 2^i$. We can ensure that
+the sets are nested, $[n] = S_0 \supseteq S_1 \supseteq \cdots \supseteq
+S_{\log n}$. The sets $S_i$ and $S_j$ are not independent for $i \neq j$, but
+within each set $S_i$ the coordinates are sampled independently. We compute an
+estimate of $\norm{x}_0$ from each set $S_i$; one of the guesses satisfies $Z
+\le \norm{x}_0 \le 2Z$, and we should use that one.
+
+The problem comes down to deciding which of the answers is correct. Let $y^i$
+denote the vector $x$ restricted to the coordinates in $S_i$. Because the
+subsets are nested,
+\[
+  \norm{y^0}_0 \ge \norm{y^1}_0 \ge \cdots \ge \norm{y^{\log n}}_0 .
+\]
+The rule is: use the largest guess $i$ for which
+\begin{equation}
+  \label{L10:eq:rule}
+  \frac{400}{\eps^2} \le \norm{y^i}_0 \le \frac{3200}{\eps^2} ,
+\end{equation}
+call it $i^*$, and output $\norm{y^{i^*}}_0 / p_{i^*}$.
+
+\begin{theorem}
+\label{L10:thm:l0}
+\added{Let $\eps \le 1$, and suppose that $\norm{x}_0 \ge 3200/\eps^2$ (smaller
+values are covered by the sparse case above).} With probability at least
+$4/5$, the output $\norm{y^{i^*}}_0 / p_{i^*}$ is a $(1 \pm \eps)$-approximation
+of $\norm{x}_0$.
+\end{theorem}
+
+\begin{proof}
+For any $i$, Chebyshev's inequality gives
+\[
+  \Pr\Big[ \big\lvert \norm{y^i}_0 - \E[\norm{y^i}_0] \big\rvert \ge t \Big]
+  \le \frac{\Var[\norm{y^i}_0]}{t^2}
+  \le \frac{\E[\norm{y^i}_0]}{t^2} ,
+\]
+where the last inequality holds because $\norm{y^i}_0$ is a sum of independent
+indicator random variables. Let $i'$ be such that $800/\eps^2 \le
+\E[\norm{y^{i'}}_0] \le 1600/\eps^2$. \added{Such an $i'$ exists, and has
+$p_{i'} < 1$. Levels with $p_i = 1$ have $\E[\norm{y^i}_0] = \norm{x}_0 \ge
+3200/\eps^2$. The first level with $p_i < 1$ has $p_i \ge 1/2$, so
+$\E[\norm{y^i}_0] \ge 1600/\eps^2$ there. From that level on, the expectation
+$p_i \norm{x}_0$ halves from one level to the next, down to at most
+$100/\eps^2$ at level $\log n$. In particular, $\E[\norm{y^{i'+3}}_0] =
+\E[\norm{y^{i'}}_0] / 8$.}
+Picking $t = 400/\eps^2$, we obtain from the above that
+\[
+  \frac{400}{\eps^2} \le \norm{y^{i'}}_0 \le \frac{2000}{\eps^2}
+\]
+with probability at least $1 - \eps^2/100$. We also have $100/\eps^2 \le
+\E[\norm{y^{i'+3}}_0] \le 200/\eps^2$, from which we obtain in the same way
+(with $t = 200/\eps^2$) that $\norm{y^{i'+3}}_0 < 400/\eps^2$ with probability
+at least $1 - \eps^2/200$. Therefore, by a union bound, with probability at
+least $1 - O(\eps^2)$, both $400/\eps^2 \le \norm{y^{i'}}_0 \le 2000/\eps^2$
+and $\norm{y^{i'+3}}_0 < 400/\eps^2$ hold. Then $i' \le i^* \le i' + 3$, by
+monotonicity of $\norm{y^i}_0$ and the fact that $i^*$ is the largest index
+satisfying \eqref{L10:eq:rule}.
+
+It remains to check that all four guesses $Z = 2^{i'}, 2^{i'+1}, 2^{i'+2},
+2^{i'+3}$ give a $(1 \pm \eps)$-approximation, so that it does not matter which
+of them is $i^*$. \added{Each of them has $\E[\norm{y^i}_0] \ge 100/\eps^2$.
+So Chebyshev's inequality with $t = \eps \E[\norm{y^i}_0]$ shows that
+$\norm{y^i}_0 = (1 \pm \eps) \E[\norm{y^i}_0] = (1 \pm \eps) p_i \norm{x}_0$,
+except with probability at most $1/(\eps^2 \E[\norm{y^i}_0]) \le 1/100$. By a
+union bound, all four estimates are $(1 \pm \eps)$-approximations
+simultaneously with probability at least $1 - 4/100$. So the overall success
+probability is at least $1 - O(\eps^2) - 4/100 > 4/5$.}
+\end{proof}
+
+\added{The sparse recovery at levels below $i'$ may be run on vectors with more
+than $3200/\eps^2$ non-zero entries, and then return garbage. This does not
+matter: the rule picks the largest level satisfying \eqref{L10:eq:rule}, and on
+the event above every level from $i'$ on has at most $2000/\eps^2$ non-zero
+entries, where the recovery (with $k = 3200/\eps^2$) is exact.}
+
+\subsubsection{Overall space complexity}
+\label{L10:sec:space}
+
+We run $k$-sparse recovery at each of the $O(\log n)$ levels, and each $k$-sparse
+recovery uses $O(k \log n)$ bits. Here $k = O(1/\eps^2)$, so overall
+$O(\eps^{-2} \log^2 n)$ bits of space are used, ignoring random bits.
+
+Now consider the amount of randomness the algorithm needs. We only used
+Chebyshev's inequality, and Chebyshev's inequality only requires pairwise
+independence. We achieve pairwise independence as follows. Suppose we have a
+pairwise independent hash function $h\colon [n] \to [n]$, and we want to sample
+each coordinate with probability $1/2$. We can use $h(j) \bmod 2$ to decide
+whether to sample coordinate $j$: sample it if $h(j) \bmod 2 = 0$, and do not
+sample it otherwise. For the set $S_i$, we sample coordinate $j$ when the last
+$i$ digits of the binary representation of $h(j)$ are zero. This way of
+sampling also produces nested subsets, and needs only the $O(\log n)$ bits of
+space that store $h$. \added{Note that this samples with probability
+$2^{-i}$, so we round the probabilities $p_i$ above to powers of $2$, which
+changes only the constants.}
+
+The space can be improved to
+\[
+  O\Big( \frac{\log n \, (\log(1/\eps) + \log \log n)}{\eps^2} \Big)
+\]
+bits by reducing the size of the counters: \added{at the levels that matter,
+we just need to know the number of non-zero counters}, so the counters can shrink from $O(\log n)$ bits to
+$O(\log(1/\eps) + \log \log n)$ bits.
+
+\subsubsection{Reducing the counter size}
+\label{L10:sec:counters}
+
+In sparse recovery we use a Vandermonde matrix (\cref{chap:L07}), and we
+reduce the memory by maintaining the sparse recovery structure modulo a small
+random prime. In the
+sampling levels that we care about, we have $O(1/\eps^2)$ counters, each of
+$O(\log n)$ bits. We want a prime that divides none of the non-zero ones among
+these $O(1/\eps^2)$ counters, so that every non-zero counter stays non-zero
+modulo the prime. \added{A non-zero integer of magnitude $\poly(n)$ has at most
+$O(\log n)$ distinct prime divisors, so} there are in total $O(\eps^{-2} \log
+n)$ primes that can divide any of the counters. We choose a prime $q$
+uniformly at random from the primes in $\{2, \ldots, L\}$, which avoids these
+primes with good probability: there are $\Theta(L / \log L)$ primes in $\{2,
+\ldots, L\}$, and we choose
+\[
+  L = O\Big( \frac{\log n \, (\log \log n + \log(1/\eps))}{\eps^2} \Big)
+\]
+such that $L / \log L$ exceeds the number of bad primes by a large constant
+factor. Then it is unlikely that $q$ divides any non-zero counter. In this
+case, we just need to maintain our sparse recovery structure modulo $q$, which
+takes $O(\log q) = O(\log(1/\eps) + \log \log n)$ bits per counter, so $O(
+\eps^{-2} (\log(1/\eps) + \log \log n))$ bits for each of the $O(\log n)$
+sparse recovery instances.
+
+\subsection{Information theory}
+\label{L10:sec:info}
+
+The second half of the lecture develops the tools for a communication lower
+bound. Consider the indexing problem: Alice has a vector $x \in \{0, 1\}^n$, and
+Bob has an index $i \in [n]$; the goal is $\textsc{Index}(x, i) = x_i$. Alice
+sends a single message $M$ to Bob, based only on her vector $x$, and Bob
+computes an output $f(M, i) = \hat{x}_i$. If $\hat{x}_i = x_i$ with
+probability at least $2/3$, then we want to show that $\abs{M} = \Omega(n)$;
+this is done in \cref{chap:L11}. The technique used to prove such lower bounds
+is \emph{information theory}. In this section, $\log$ is base $2$.
+
+\subsubsection{Entropy}
+\label{L10:sec:entropy}
+
+Consider a distribution $p$ over a finite support, which we take to be $[N]$ (we
+write $N$ for the support size, since $n$ is the length of the stream vector
+in this lecture): $p = (p_1, \ldots, p_N)$ with $p_i \in [0, 1]$ and $\sum_i p_i
+= 1$. A random variable $X$ has distribution $p$ if $\Pr[X = i] = p_i$. We
+write $\mathcal{X}$ for the support of $X$.
+
+\begin{definition}[Entropy]
+\label{L10:def:entropy}
+Let $X$ be a random variable with distribution $p$ on $N$ items. The
+\emph{entropy} of $X$ is
+\[
+  H(X) = \sum_i p_i \log \frac{1}{p_i} ,
+\]
+where a term with $p_i = 0$ is $p_i \log(1/p_i) = 0$ (as in the limit $p_i \to
+0$).
+\end{definition}
+
+Entropy captures the uncertainty of a distribution. For example, a uniform
+distribution has high entropy, while a constant one has low entropy.
+
+\begin{claim}
+\label{L10:clm:entropy-max}
+$H(X) \le \log N$, with equality when $p_i = 1/N$ for all $i$. If $p_i = 1$ for
+some $i$ (and $0$ elsewhere), then $H(X) = 0$.
+\end{claim}
+
+\begin{proof}
+The function $f(t) = t \log(1/t)$ is concave on $[0, 1]$: the average of
+function values is at most the function value of the average. Applying this
+to $p_1, \ldots, p_N$,
+\[
+  \frac{1}{N} \sum_{i=1}^N p_i \log \frac{1}{p_i}
+  = \frac{1}{N} \sum_{i=1}^N f(p_i)
+  \le f\Big( \frac{1}{N} \sum_{i=1}^N p_i \Big)
+  = f\Big( \frac{1}{N} \Big)
+  = \frac{1}{N} \log N .
+\]
+Multiplying by $N$ gives $H(X) \le \log N$. The uniform distribution attains
+equality, since then $H(X) = \sum_i \frac{1}{N} \log N = \log N$. If $p_i = 1$
+for some $i$, every term of $H(X)$ is $0$.
+\end{proof}
+
+\begin{definition}[Binary entropy]
+\label{L10:def:binary-entropy}
+If $B$ is a bit with bias $p$ (that is, $\Pr[B = 1] = p$), then
+\[
+  H(B) = H(p) = p \log \frac{1}{p} + (1 - p) \log \frac{1}{1 - p} .
+\]
+\end{definition}
+
+The binary entropy is symmetric, $H(p) = H(1 - p)$, and is maximized at $p =
+1/2$, where $H(1/2) = 1$ (\cref{L10:fig:binary-entropy}). \added{It is also
+increasing on $[0, 1/2]$, which we use in \cref{chap:L11}.}
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=5cm, y=3cm]
+    \draw[->] (0,0) -- (1.1,0) node[right] {$p$};
+    \draw[->] (0,0) -- (0,1.2) node[above] {$H(p)$};
+    \foreach \t in {0, 0.5, 1}
+      \draw (\t,0) -- (\t,-0.03) node[below, font=\small] {$\t$};
+    \foreach \t in {0.5, 1}
+      \draw (0,\t) -- (-0.02,\t) node[left, font=\small] {$\t$};
+    \draw[thick, domain=0.002:0.998, samples=150, smooth]
+      plot (\x, {-(\x*ln(\x) + (1-\x)*ln(1-\x))/ln(2)});
+  \end{tikzpicture}
+  \caption{\added{The binary entropy function $H(p)$.}}
+  \label{L10:fig:binary-entropy}
+\end{figure}
+
+Let $X$ and $Y$ be two random variables.
+
+\begin{definition}[Conditional entropy]
+\label{L10:def:conditional-entropy}
+The \emph{conditional entropy} of $X$ given $Y$ is the uncertainty of $X$,
+averaged over the choices of $Y$:
+\[
+  H(X \mid Y) = \sum_y H(X \mid Y = y) \Pr[Y = y] .
+\]
+\end{definition}
+
+\begin{definition}[Joint entropy]
+\label{L10:def:joint-entropy}
+The \emph{joint entropy} of $X$ and $Y$ is the entropy of the joint
+distribution:
+\[
+  H(X, Y) = \sum_{x,y} \Pr[(X, Y) = (x, y)] \log \frac{1}{\Pr[(X, Y) = (x,
+  y)]} .
+\]
+\end{definition}
+
+\begin{fact}[Chain rule for entropy]
+\label{L10:fact:chain-entropy}
+$H(X, Y) = H(X) + H(Y \mid X)$.
+\end{fact}
+
+\begin{proof}
+\begin{align}
+  H(X, Y)
+  &= \sum_{x,y} \Pr[(X, Y) = (x, y)] \log \frac{1}{\Pr[(X, Y) = (x, y)]}
+    \label{L10:eq:chain1} \\
+  &= \sum_{x,y} \Pr[X = x] \Pr[Y = y \mid X = x]
+    \log \frac{1}{\Pr[X = x] \Pr[Y = y \mid X = x]}
+    \label{L10:eq:chain2} \\
+  &= \sum_{x,y} \Pr[X = x] \Pr[Y = y \mid X = x]
+    \Big( \log \frac{1}{\Pr[X = x]} + \log \frac{1}{\Pr[Y = y \mid X = x]}
+    \Big)
+    \label{L10:eq:chain3} \\
+  &= H(X) + H(Y \mid X) .
+    \label{L10:eq:chain4}
+\end{align}
+Here \eqref{L10:eq:chain1} is the definition of joint entropy,
+\eqref{L10:eq:chain2} uses the definition of conditional probability,
+\eqref{L10:eq:chain3} splits the logarithm, and \eqref{L10:eq:chain4} splits
+the sum over $x$ and $y$ and uses the definitions of entropy and conditional
+entropy.
+\end{proof}
+
+\subsubsection{Conditioning cannot increase entropy}
+\label{L10:sec:conditioning}
+
+\begin{fact}[Conditioning cannot increase entropy]
+\label{L10:fact:conditioning}
+$H(X \mid Y) \le H(X)$, with equality if $X$ and $Y$ are independent.
+\end{fact}
+
+Informally, you know more after conditioning. The proof uses Jensen's
+inequality: if $f$ is a continuous concave function and $p_1, \ldots, p_N$ are
+nonnegative reals that sum to $1$, then for any $x_1, \ldots, x_N$,
+\[
+  \sum_{i=1}^N p_i f(x_i) \le f\Big( \sum_{i=1}^N p_i x_i \Big) .
+\]
+Recall that $f$ is concave if $f(\frac{a+b}{2}) \ge \frac{f(a)}{2} +
+\frac{f(b)}{2}$, and that $f(x) = \log x$ is concave.
+
+\begin{proof}
+All sums over pairs $(x, y)$ below run over the pairs with $\Pr[X = x, Y = y] >
+0$.
+\begin{align}
+  H(X \mid Y) - H(X)
+  &= \sum_{x,y} \Pr[Y = y] \Pr[X = x \mid Y = y]
+    \log \frac{1}{\Pr[X = x \mid Y = y]}
+    \label{L10:eq:cond1} \\
+  &\qquad - \sum_x \Pr[X = x] \log \frac{1}{\Pr[X = x]}
+    \sum_y \Pr[Y = y \mid X = x]
+    \label{L10:eq:cond2} \\
+  &= \sum_{x,y} \Pr[X = x, Y = y] \log \frac{\Pr[X = x]}{\Pr[X = x \mid Y =
+    y]}
+    \label{L10:eq:cond3} \\
+  &= \sum_{x,y} \Pr[X = x, Y = y]
+    \log \frac{\Pr[X = x] \Pr[Y = y]}{\Pr[(X, Y) = (x, y)]}
+    \label{L10:eq:cond4} \\
+  &\le \log \Big( \sum_{x,y} \Pr[X = x, Y = y] \cdot
+    \frac{\Pr[X = x] \Pr[Y = y]}{\Pr[(X, Y) = (x, y)]} \Big)
+    \label{L10:eq:cond5} \\
+  &\le \log 1 = 0 .
+    \label{L10:eq:cond6}
+\end{align}
+The last sum in \eqref{L10:eq:cond2} multiplies $H(X)$ by $1$, written in
+terms of conditional probabilities. \eqref{L10:eq:cond3} uses the fact that a
+difference of logarithms is the logarithm of the ratio, \eqref{L10:eq:cond4}
+uses the definition of conditional probability, and \eqref{L10:eq:cond5} is
+Jensen's inequality for the logarithm. In \eqref{L10:eq:cond6}, the sum inside
+the logarithm is the sum of $\Pr[X = x] \Pr[Y = y]$ over the pairs in the
+support of $(X, Y)$, which is at most $1$. If $X$ and $Y$ are independent, the
+ratio inside the logarithm in \eqref{L10:eq:cond4} is $1$ for every pair, and
+$H(X \mid Y) = H(X)$.
+\end{proof}
+
+\subsubsection{Mutual information}
+\label{L10:sec:mutual-information}
+
+\begin{definition}[Mutual information]
+\label{L10:def:mutual-information}
+The \emph{mutual information} of $X$ and $Y$, how much information $X$
+reveals about $Y$, is
+\[
+  I(X ; Y) = H(X) - H(X \mid Y) = H(Y) - H(Y \mid X) = I(Y ; X) .
+\]
+\end{definition}
+
+Why is it symmetric? By the chain rule, $H(X) + H(Y \mid X) = H(X, Y) = H(Y) +
+H(X \mid Y)$. If $X = Y$, the mutual information is just the entropy of $X$,
+$I(X ; X) = H(X) - H(X \mid X) = H(X)$: $X$ reveals everything about $Y$. If
+$X$ and $Y$ are independent, the mutual information is $0$: $X$ reveals
+nothing about $Y$. By \cref{L10:fact:conditioning}, mutual information is
+always nonnegative.
+
+\begin{definition}[Conditional mutual information]
+\label{L10:def:conditional-mi}
+$I(X ; Y \mid Z) = H(X \mid Z) - H(X \mid Y, Z)$.
+\end{definition}
+
+How does $I(X ; Y \mid Z)$ compare to $I(X ; Y)$? Both orders can happen.
+
+\begin{claim}
+\label{L10:clm:cmi-smaller}
+For certain $X, Y, Z$, we have $I(X ; Y \mid Z) \le I(X ; Y)$.
+\end{claim}
+
+\begin{proof}
+Consider $X = Y = Z$. Recall that $I(X ; Y) = H(X)$. However,
+once we know $Z$, there is no information left for $Y$ to reveal about $X$:
+\begin{align*}
+  I(X ; Y \mid Z) &= H(X \mid Z) - H(X \mid Y, Z) = 0 - 0 = 0 , \\
+  I(X ; Y) &= H(X) - H(X \mid Y) = H(X) - 0 = H(X) . \qedhere
+\end{align*}
+\end{proof}
+
+\begin{claim}
+\label{L10:clm:cmi-larger}
+For certain $X, Y, Z$, we have $I(X ; Y \mid Z) \ge I(X ; Y)$.
+\end{claim}
+
+\begin{proof}
+Let $X$ and $Y$ be independent and uniform in $\{0, 1\}$, and let $Z = X + Y
+\bmod 2$, so that also $X = Y + Z \bmod 2$. Any two of $X, Y, Z$ are
+independent, but the three are not mutually independent. Then
+\begin{align*}
+  I(X ; Y \mid Z) &= H(X \mid Z) - H(X \mid Y, Z) = H(X) - 0 = 1 - 0 = 1 , \\
+  I(X ; Y) &= H(X) - H(X \mid Y) = H(X) - H(X) = 1 - 1 = 0 . \qedhere
+\end{align*}
+\end{proof}
+
+Intuitively, $Y$ only reveals useful information about $X$ after we also
+condition on $Z$.
+
+\begin{fact}[Chain rule for mutual information]
+\label{L10:fact:chain-mi}
+$I(X, Y ; Z) = I(X ; Z) + I(Y ; Z \mid X)$.
+\end{fact}
+
+This is the information that $X$ reveals about $Z$, plus the information that
+$Y$ reveals about $Z$ given that we know $X$.
+
+\begin{proof}
+\begin{align*}
+  I(X, Y ; Z)
+  &= H(X, Y) - H(X, Y \mid Z)
+    && \text{(definition)} \\
+  &= H(X) + H(Y \mid X) - H(X \mid Z) - H(Y \mid X, Z)
+    && \text{(chain rule)} \\
+  &= I(X ; Z) + I(Y ; Z \mid X)
+    && \text{(definition).} \qedhere
+\end{align*}
+\end{proof}
+
+By induction, this generalizes to $n$ random variables: with $X_{<i} = (X_1,
+\ldots, X_{i-1})$,
+\begin{equation}
+  \label{L10:eq:chain-mi-n}
+  I(X_1, \ldots, X_n ; Z) = \sum_{i=1}^n I(X_i ; Z \mid X_{<i}) .
+\end{equation}
+
+\subsubsection{Fano's inequality}
+\label{L10:sec:fano}
+
+\begin{theorem}[Fano's inequality]
+\label{L10:thm:fano}
+Let $X \to Y \to X'$ be a Markov chain, that is, $X'$ is an estimator of $X$
+computed from $Y$, and $X'$ and $X$ are independent given $Y$. If $P_e =
+\Pr[X' \neq X]$, then
+\[
+  H(X \mid Y) \le H(P_e) + P_e \log(\abs{\mathcal{X}} - 1) ,
+\]
+where $\abs{\mathcal{X}}$ is the support size of $X$ and $H(P_e)$ is the binary
+entropy function.
+\end{theorem}
+
+Here $X \to Y \to X'$ being a Markov chain means that $X'$ and $X$ are
+independent given $Y$. Think of $X$ as the past, $Y$ as the present, and $X'$
+as the future: ``past and future are conditionally independent given the
+present''. In the context of Fano's inequality, $X'$ is one's best guess
+about $X$ given $Y$.
+
+Consider the special case $X \in \{0, 1\}$, so that we are only dealing with
+one bit going through the channel $Y$, and Fano's inequality reads $H(X \mid Y)
+\le H(P_e)$. Suppose that $Y = X$; then $X' = Y = X$, so $P_e = 0$, and Fano's
+inequality gives $H(X \mid Y) \le H(0) = 0$, which checks out. Suppose instead
+that \added{$X$ is uniform and} $Y$ is independent of $X$. Then every estimator
+has error probability exactly $1/2$, so $H(P_e) = 1$, and also $H(X \mid Y) =
+1$.
+
+To prove Fano's inequality, we need the data processing inequality.
+
+\begin{theorem}[Data processing inequality]
+\label{L10:thm:dpi}
+Suppose $X \to Y \to Z$ is a Markov chain. Then $I(X ; Y) \ge I(X ; Z)$.
+\end{theorem}
+
+The moral is that no clever combination of the data can improve the estimation;
+here $Z$ is the clever combination.
+
+\begin{proof}
+Expanding $I(X ; Y, Z)$ in two ways with the chain rule, taking out $Y$ and $Z$
+first respectively,
+\[
+  I(X ; Y, Z) = I(X ; Z) + I(X ; Y \mid Z) = I(X ; Y) + I(X ; Z \mid Y) .
+\]
+Therefore it suffices to show that $I(X ; Z \mid Y) = 0$, since mutual
+information is nonnegative (\cref{L10:fact:conditioning}, \added{applied
+conditionally on each value of $Z$}). By definition,
+\[
+  I(X ; Z \mid Y) = H(X \mid Y) - H(X \mid Y, Z) .
+\]
+But given $Y$, the variables $X$ and $Z$ are independent, so $H(X \mid Y, Z) =
+H(X \mid Y)$.
+\end{proof}
+
+\begin{corollary}
+\label{L10:cor:dpi-entropy}
+If $X \to Y \to Z$ is a Markov chain, then $H(X \mid Y) \le H(X \mid Z)$.
+\end{corollary}
+
+\begin{proof}
+Write the data processing inequality as $H(X) - H(X \mid Y) \ge H(X) - H(X
+\mid Z)$.
+\end{proof}
+
+\begin{proof}[Proof of Fano's inequality]
+Let $E = 1$ if $X' \neq X$, and $E = 0$ otherwise. On the one hand,
+\begin{equation}
+  \label{L10:eq:fano1}
+  H(E, X \mid X') = H(X \mid X') + H(E \mid X, X') = H(X \mid X') ,
+\end{equation}
+by the chain rule and since $E$ is determined by $X$ and $X'$. On the other
+hand, expanding the other way,
+\begin{equation}
+  \label{L10:eq:fano2}
+  H(E, X \mid X') = H(E \mid X') + H(X \mid E, X') \le H(P_e) + H(X \mid E,
+  X') ,
+\end{equation}
+where the inequality uses that conditioning cannot increase entropy: $H(E \mid
+X') \le H(E) = H(P_e)$. Moreover,
+\begin{align*}
+  H(X \mid E, X')
+  &= \Pr[E = 0] \, H(X \mid X', E = 0) + \Pr[E = 1] \, H(X \mid X', E = 1) \\
+  &\le (1 - P_e) \cdot 0 + P_e \cdot \log(\abs{\mathcal{X}} - 1) ,
+\end{align*}
+\added{since given $E = 0$ we have $X = X'$, and given $E = 1$ and $X' = x'$,
+$X$ takes one of the $\abs{\mathcal{X}} - 1$ values other than $x'$
+(\cref{L10:clm:entropy-max}).} Combining \eqref{L10:eq:fano1} and
+\eqref{L10:eq:fano2}, we get $H(X \mid X') \le H(P_e) + P_e \log(\abs{\mathcal{X}}
+- 1)$. Since $X \to Y \to X'$ is a Markov chain by assumption,
+\cref{L10:cor:dpi-entropy} gives
+\[
+  H(X \mid Y) \le H(X \mid X') \le H(P_e) + P_e \log(\abs{\mathcal{X}} - 1) .
+  \qedhere
+\]
+\end{proof}
+
+Statistically, Fano's inequality gives a lower bound on the error probability:
+it measures how well we could predict $X$, in terms of the entropy of $X$ given
+$Y$.
+
+\subsubsection{Tightness of Fano's inequality}
+\label{L10:sec:fano-tight}
+
+The following example shows that Fano's inequality is tight. Suppose the
+distribution $p$ of $X$ on $[N]$ satisfies $p_1 \ge p_2 \ge \cdots \ge p_N$,
+and suppose $Y$ is a constant, so $I(X ; Y) = H(X) - H(X \mid Y) = 0$. The best
+predictor $X'$ of $X$ is $X' = 1$, with $P_e = \Pr[X' \neq X] = 1 - p_1$.
+Fano's inequality predicts $H(X \mid Y) \le H(p_1) + (1 - p_1) \log(N - 1)$
+(recall $H(1 - p_1) = H(p_1)$). Since $Y$ is a constant, $H(X \mid Y) = H(X)$,
+and if $p_2 = p_3 = \cdots = p_N = \frac{1 - p_1}{N - 1}$, then the inequality
+is tight:
+\begin{align}
+  X &\sim \Big( p_1, \frac{1 - p_1}{N - 1}, \ldots, \frac{1 - p_1}{N - 1}
+    \Big) ,
+    \notag \\
+  H(X) &= \sum_i p_i \log \frac{1}{p_i}
+    \notag \\
+  &= p_1 \log \frac{1}{p_1} + \sum_{i > 1} \frac{1 - p_1}{N - 1} \log
+    \frac{N - 1}{1 - p_1}
+    \label{L10:eq:tight1} \\
+  &= p_1 \log \frac{1}{p_1} + \frac{1}{N - 1} \sum_{i > 1} (1 - p_1) \log
+    \frac{1}{1 - p_1} + (1 - p_1) \log(N - 1)
+    \label{L10:eq:tight2} \\
+  &= H(p_1) + (1 - p_1) \log(N - 1) .
+    \label{L10:eq:tight3}
+\end{align}
+Steps \eqref{L10:eq:tight1} and \eqref{L10:eq:tight2} use properties of the
+logarithm to split off the $p_1$ term. The first two terms of
+\eqref{L10:eq:tight2} form the binary entropy $H(p_1)$, and the last term is
+the one in Fano's inequality. This chain of equalities shows that equality in
+Fano's inequality is attainable.

@@ -1,0 +1,429 @@
+\section{Heavy Hitters}
+\label{chap:L09}
+\chaptersource{Lecture~9, November 5, 2020, by David P.~Woodruff.
+Compiled from the scribe note of Misha Khodak, and from the lecture slides.
+One scribe note covers both halves; material marked as added is filled in from
+the lecture slides, or supplies a standard step that the lecture left out.}
+
+\subsection{Recap: norm estimation for \texorpdfstring{$p > 2$}{p > 2}}
+\label{L09:sec:recap}
+
+The lecture began by recalling the analysis of the estimator for
+$\norm{x}_p$, $p > 2$, which is developed in full in \cref{chap:L08}. The goal
+is to estimate $\norm{x}_p$ for the stream vector $x$ up to a constant factor.
+The sketch is $PDx$, where $D = \diag(1/E_1^{1/p}, \ldots, 1/E_n^{1/p})$ with
+$E_1, \ldots, E_n \sim \mathrm{Exp}(1)$ i.i.d., and $P \in \R^{m \times n}$ is
+a CountSketch matrix (not a projection) with $m = n^{1-2/p} \log n$ rows; we
+showed that $\norm{Dx}_\infty = \Theta(\norm{x}_p)$ with constant probability.
+Suppose $\abs{(Dx)_j} = \norm{Dx}_\infty$, that is, $j$ is the coordinate
+realizing the maximum. CountSketch hashes this coordinate to a bucket, and the
+estimator is the largest bucket value in absolute value, so we needed to show
+that the noise in the buckets is small. To do this we split the coordinates
+$j'$ of $Dx$ into \emph{heavy} ones, with $\abs{(Dx)_{j'}} > \alpha \norm{x}_p
+/ \log n$ for a small constant $\alpha$, and \emph{light} ones (all the others;
+\cref{chap:L08} calls them large and small). The heavy coordinates do not
+concentrate, but there are only $O(\log^p n)$ of them with probability $9/10$,
+so they are likely to go to separate buckets, that is, they are perfectly
+hashed. For the light coordinates, Bernstein's inequality bounds the noise in
+every bucket by $\norm{x}_p / 100$ with high probability. The two bounds are
+combined at the end of \cref{chap:L08}.
+
+\subsection{Heavy hitters and their guarantees}
+\label{L09:sec:guarantees}
+
+The rest of the lecture is about finding the items that occur very frequently
+in a stream, for example a destination on the web that receives heavy traffic.
+As before, $x \in \Z^n$ is the vector defined by the stream (\cref{chap:L07}).
+There are several possible guarantees; $\phi \in (0, 1)$ is a threshold and
+$\eps \in (0, \phi)$ a slack parameter.
+
+\begin{definition}[Heavy hitter guarantees]
+\label{L09:def:guarantees}
+\leavevmode
+\begin{itemize}
+  \item The \emph{$\ell_1$-guarantee}: output a set containing every $j$ with
+    $\abs{x_j} \ge \phi \norm{x}_1$, and containing no $j$ with $\abs{x_j} \le
+    (\phi - \eps) \norm{x}_1$.
+  \item The \emph{$\ell_2$-guarantee}: output a set containing every $j$ with
+    $x_j^2 \ge \phi \norm{x}_2^2$, and containing no $j$ with $x_j^2 \le (\phi
+    - \eps) \norm{x}_2^2$.
+\end{itemize}
+\end{definition}
+
+Items strictly between the two thresholds may or may not be output. This
+relaxation is needed: there is a lower bound by a reduction from the indexing
+problem (\cref{chap:L11}), using a stream in which whether or not an item is a
+heavy hitter depends on whether it occurred in a long stretch of the stream.
+
+The $\ell_2$-guarantee can be much stronger than the $\ell_1$-guarantee.
+Consider the vector $x = (\sqrt{n}, 1, 1, \ldots, 1) \in \R^n$. Then $x_1^2 =
+n \ge \frac12 (2n - 1) = \frac12 \norm{x}_2^2$, so item $1$ is an
+$\ell_2$-heavy hitter for the constant $\phi = 1/2$. But $\abs{x_1} /
+\norm{x}_1 = \sqrt{n} / (\sqrt{n} + n - 1) < 1/\sqrt{n}$, so to report item
+$1$ under the $\ell_1$-guarantee we would need $\phi \approx 1/\sqrt{n}$. This
+is a problem, since the algorithms below use memory proportional to $1/\phi$.
+In general, every $\ell_1$-heavy hitter is an $\ell_2$-heavy hitter with
+$\phi^2$ in place of $\phi$: if $\abs{x_j} \ge \phi \norm{x}_1$, then squaring
+both sides gives
+\[
+  x_j^2 \ge \phi^2 \norm{x}_1^2 \ge \phi^2 \norm{x}_2^2 .
+\]
+In principle one could go beyond, to $\ell_p$-guarantees for $p > 2$, but as
+for norm estimation the memory then grows as $n^{1 - 2/p}$.
+
+\subsection{Intuition: finding a single heavy item}
+\label{L09:sec:intuition}
+
+Suppose we are promised that at the end of the stream some coordinate has
+$x_i = n$, and $x_{i'} \in \{0, 1\}$ for every $i' \neq i$. How do we find
+$i$? For each $j \in [\log n]$, let $A_j \subseteq [n]$ be the set of indices
+whose binary representation has $j$-th bit equal to $0$, and $B_j$ the set of
+indices whose $j$-th bit is $1$. We maintain
+\[
+  a_j = \sum_{i' \in A_j} x_{i'}
+  \qquad\text{and}\qquad
+  b_j = \sum_{i' \in B_j} x_{i'}
+  \qquad\text{for each } j \in [\log n],
+\]
+which takes $\log n$ counters of $O(\log n)$ bits each, so $O(\log^2 n)$ bits
+in total. We recover $i$ as the number whose $j$-th bit is $1$ if $b_j > a_j$
+and $0$ otherwise. \added{Why does this work? If the $j$-th bit of $i$ is $1$, then $i
+\in B_j$, so $b_j \ge x_i = n$, while $a_j$ is a sum of fewer than $n$ entries
+from $\{0, 1\}$, so $a_j \le n - 1 < b_j$. If the $j$-th bit of $i$ is $0$,
+then $a_j > b_j$ in the same way.}
+
+Now suppose instead that we are promised $x_i = 100 \sqrt{n \log n}$ and
+$x_{i'} \in \{0, 1\}$ for $i' \neq i$. The previous approach no longer works,
+since the value $x_i$ is too small compared to the up to $n - 1$ ones. But we
+can use a similar sketch with random signs: pick $\sigma(i') \sim
+\mathrm{Unif}\{-1, 1\}$ independently for each $i' \in [n]$, and maintain
+\[
+  a_j = \sum_{i' \in A_j} \sigma(i') x_{i'}
+  \qquad\text{and}\qquad
+  b_j = \sum_{i' \in B_j} \sigma(i') x_{i'}
+  \qquad\text{for each } j \in [\log n],
+\]
+again with $O(\log^2 n)$ bits. The ``noise'' in a counter, the part of the sum
+coming from coordinates other than $i$, is a sum of at most $n$ independent
+random signs, so by the additive Chernoff bound its magnitude is at most
+$\sqrt{n \log n}$ in every counter, with high probability. So we again recover $i$, now with $j$-th bit $1$ if $\abs{b_j} >
+\abs{a_j}$ and $0$ otherwise. \added{The counter that contains $i$ has
+magnitude at least $100 \sqrt{n \log n} - \sqrt{n \log n} = 99 \sqrt{n \log n}$,
+while the other counter of the pair has magnitude at most $\sqrt{n \log n}$.}
+
+\added{Next we remove both assumptions: the known value of $x_i$, and the
+values $\{0, 1\}$ elsewhere.}
+
+\subsection{CountSketch achieves the \texorpdfstring{$\ell_2$}{l2}-guarantee}
+\label{L09:sec:countsketch}
+
+Assign each coordinate $i$ a random sign $\sigma(i) \in \{-1, 1\}$, and
+randomly partition the coordinates into $B$ buckets with a hash function
+$h\colon [n] \to [B]$. In the $j$-th bucket we maintain the counter
+\[
+  c_j = \sum_{i \colon h(i) = j} \sigma(i) x_i ,
+  \qquad j \in [B] .
+\]
+\added{In other words, $(c_1, \ldots, c_B) = Sx$ for the CountSketch matrix
+$S \in \R^{B \times n}$ with $S_{h(i), i} = \sigma(i)$ (\cref{chap:L03}). So
+the counters are easy to maintain in a turnstile stream: the update $(i,
+\Delta)$ adds $\sigma(i) \Delta$ to $c_{h(i)}$.} We estimate $x_i$ by $\sigma(i)
+c_{h(i)}$. \Cref{L09:fig:countsketch} shows an example.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      cell/.style={draw, minimum width=0.85cm, minimum height=0.6cm,
+        inner sep=1pt},
+      bucket/.style={draw, minimum width=1.2cm, minimum height=0.6cm,
+        inner sep=2pt}]
+    \foreach \i in {1,...,10}
+      \node[cell] (x\i) at ({0.85*\i}, 1.9) {$x_{\i}$};
+    \foreach \b/\pos in {1/2.0, 2/3.9, 3/5.8, 4/7.7}
+      \node[bucket] (c\b) at (\pos, 0) {$c_{\b}$};
+    \node[below=1mm of c2, font=\small]
+      {$c_2 = \sigma(1) x_1 + \sigma(4) x_4 + \sigma(7) x_7$};
+    \foreach \i/\b in {1/2, 2/4, 3/1, 4/2, 5/3, 6/1, 7/2, 8/4, 9/3, 10/1}
+      \draw[-{Stealth[length=1.6mm]}] (x\i.south) -- (c\b.north);
+  \end{tikzpicture}
+  \caption{\added{CountSketch with $B = 4$ buckets and an example hash
+    function $h = (2, 4, 1, 2, 3, 1, 2, 4, 3, 1)$: bucket $2$ holds $c_2 =
+    \sum_{i \colon h(i) = 2} \sigma(i) x_i$.}}
+  \label{L09:fig:countsketch}
+\end{figure}
+
+\begin{lemma}
+\label{L09:lem:single-estimate}
+\added{Suppose that $h$ and $\sigma$ are each pairwise independent, and
+independent of each other.} Then for every $i \in [n]$, $\E[\sigma(i)
+c_{h(i)}] = x_i$, and the noise $N_i = \sigma(i) c_{h(i)} - x_i$ satisfies
+$\E[N_i^2] \le \norm{x}_2^2 / B$. Consequently,
+\begin{equation}
+  \label{L09:eq:chebyshev}
+  \Pr\Big[ \abs{\sigma(i) c_{h(i)} - x_i} \ge \frac{10 \norm{x}_2}{\sqrt{B}}
+  \Big] \le \frac{1}{100} .
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Since $\sigma(i)^2 = 1$,
+\[
+  \E[\sigma(i) c_{h(i)}]
+  = \E\Big[ \sigma(i) \sum_{i' \colon h(i') = h(i)} \sigma(i') x_{i'} \Big]
+  = \E\Big[ \sigma(i)^2 x_i
+    + \sum_{i' \neq i \colon h(i') = h(i)} \sigma(i) \sigma(i') x_{i'} \Big]
+  = x_i ,
+\]
+because $\E[\sigma(i) \sigma(i')] = 0$ for $i' \neq i$. The noise in the
+bucket of $i$ is $N_i = \sigma(i) \sum_{i' \neq i \colon h(i') = h(i)}
+\sigma(i') x_{i'}$, and its variance is
+\[
+  \E[N_i^2]
+  = \E\Big[ \Big( \sigma(i) \sum_{i' \neq i \colon h(i') = h(i)} \sigma(i')
+    x_{i'} \Big)^2 \Big]
+  \added{{}= \sum_{i' \neq i} x_{i'}^2 \Pr[h(i') = h(i)]}
+  \le \frac{\norm{x}_2^2}{B} .
+\]
+\added{When we expand the square, the cross terms $\sigma(i') \sigma(i'')$
+with $i' \neq i''$ have expectation $0$, and $\Pr[h(i') = h(i)] = 1/B$ by
+pairwise independence of $h$.} Chebyshev's inequality now gives \eqref{L09:eq:chebyshev}.
+\end{proof}
+
+So with constant probability the noise in a bucket is $O(\norm{x}_2 /
+\sqrt{B})$ in magnitude. To boost the probability, we independently repeat
+the hashing scheme $O(\log n)$ times and output the median of the estimates
+across the repetitions:
+\[
+  \hat{x}_i = \median \big\{ \sigma(i) c_{h(i)} \text{ over the } O(\log n)
+  \text{ repetitions} \big\} .
+\]
+Since the repetitions are independent, $\hat{x}_i = x_i \pm O(\norm{x}_2 /
+\sqrt{B})$ with probability $1 - 1/\poly(n)$. \added{The median is off by more
+than $10 \norm{x}_2 / \sqrt{B}$ only if at least half of the repetitions are.
+By the Chernoff bound, this happens with probability at most $1/\poly(n)$, and
+a union bound over the $n$ coordinates gives the following.}
+
+\begin{theorem}[CountSketch, $\ell_2$ error]
+\label{L09:thm:countsketch}
+With $O(\log n)$ independent repetitions of $B$ buckets each, with probability
+$1 - 1/\poly(n)$,
+\[
+  \abs{\hat{x}_i - x_i} \le \frac{10 \norm{x}_2}{\sqrt{B}}
+  \qquad\text{for every } i \in [n] \text{ simultaneously.}
+\]
+The data structure stores $O(B \log n)$ counters of $O(\log n)$ bits each, so
+$O(B \log^2 n)$ bits, plus $O(\log n)$ bits per repetition for $h$ and
+$\sigma$.
+\end{theorem}
+
+Thus CountSketch approximates every $x_i$ simultaneously, with additive error
+$O(\norm{x}_2 / \sqrt{B})$. Using $B = O(1/\phi)$ buckets with a large enough
+constant, the error is a small fraction of $\sqrt{\phi} \norm{x}_2$, so we can
+distinguish the cases $\abs{x_i} \le \sqrt{\phi/2} \norm{x}_2$ and $\abs{x_i}
+\ge \sqrt{\phi} \norm{x}_2$, by comparing $\abs{\hat{x}_i}$ with a threshold
+between the two. This solves the $\ell_2$-heavy hitters problem
+\added{with slack $\eps = \phi/2$}, in $O(\phi^{-1} \log^2 n)$ bits.
+\added{Note that the threshold is a multiple of $\norm{x}_2$. We can replace
+$\norm{x}_2$ by a $(1 \pm 0.01)$-estimate, maintained with the norm estimators
+of \cref{chap:L08}, and this changes only the constant in $B$.}
+
+\subsubsection{The tail guarantee}
+\label{L09:sec:tail}
+
+The guarantee of \cref{L09:thm:countsketch} can be poor. Suppose $x_1$ is a
+very large $\poly(n)$, $x_2 = n$, and $x_3 = \cdots = x_n = 1$, and we want to
+recover both $x_1$ and $x_2$. Then $\norm{x}_2 \ge x_1 = \poly(n)$, so the
+additive error $O(\norm{x}_2 / \sqrt{B})$ swamps $x_2$, which is poorly
+approximated. However, the same data structure has a much better guarantee.
+Write $x_{-B/4}$ for the vector $x$ with its $B/4$ largest coordinates (in
+magnitude) set to $0$.
+
+\begin{theorem}[Tail guarantee]
+\label{L09:thm:tail}
+With probability $1 - 1/\poly(n)$, the CountSketch estimates satisfy
+\[
+  \abs{\hat{x}_i - x_i} = O\Big( \frac{\norm{x_{-B/4}}_2}{\sqrt{B}} \Big)
+  \qquad\text{for every } i \in [n] \text{ simultaneously.}
+\]
+\end{theorem}
+
+\begin{proof}
+With probability at least $3/4$, in each repetition none of the top $B/4$
+coordinates of $x$ (other than $i$ itself) lands in the same bucket as $i$.
+\added{By pairwise independence, each of them lands in the bucket of $i$ with
+probability $1/B$, so by a union bound over the at most $B/4$ of them, this
+fails with probability at most $1/4$. Let $H$ be the set of the top $B/4$
+coordinates, let $G$ be the event that no $i' \in H \setminus \{i\}$ has $h(i')
+= h(i)$, and let $N'_i = \sigma(i) \sum_{i' \notin H \cup \{i\} \colon h(i') =
+h(i)} \sigma(i') x_{i'}$ be the noise from the coordinates outside $H$. On $G$
+the noise $N_i$ equals $N'_i$. The computation in the proof of
+\cref{L09:lem:single-estimate} gives $\E[(N'_i)^2] \le \norm{x_{-B/4}}_2^2 /
+B$, so by Chebyshev's inequality $\abs{N'_i} < 10 \norm{x_{-B/4}}_2 / \sqrt{B}$
+with probability at least $99/100$. Hence in each repetition
+\[
+  \Pr\Big[ \abs{\sigma(i) c_{h(i)} - x_i} \ge \frac{10
+    \norm{x_{-B/4}}_2}{\sqrt{B}} \Big]
+  \le \Pr[\text{not } G] + \frac{1}{100} \le \frac14 + \frac{1}{100} <
+  \frac13 .
+\]
+The median over the $O(\log n)$ independent repetitions, followed by a union
+bound over $i$, finishes the proof as for \cref{L09:thm:countsketch}.}
+\end{proof}
+
+Note that this argument requires only pairwise independent hash functions,
+which can be specified with $O(\log n)$ bits. Furthermore, if $x$ is
+$B/4$-sparse, then $x_{-B/4} = 0$, so the theorem implies that every $x_i$ is
+estimated exactly.
+
+\subsection{Deterministic \texorpdfstring{$\ell_1$}{l1} heavy hitters}
+\label{L09:sec:l1}
+
+As computed in \cref{L09:sec:guarantees}, every $\ell_1$-heavy hitter is an
+$\ell_2$-heavy hitter, so the $\ell_2$-guarantee is the stronger one. Why care
+about the $\ell_1$-guarantee, then? Because it can be achieved
+deterministically, unlike our CountSketch-based data structure. To do so, we
+consider matrices with the following property.
+
+\begin{definition}[Incoherent matrix]
+\label{L09:def:incoherent}
+A matrix $S \in \R^{m \times n}$ is \emph{$\eps$-incoherent} if every column
+has unit norm, $\norm{S_{*,i}}_2 = 1$, and every pair of distinct columns has
+small inner product, $\abs{\inner{S_{*,i}}{S_{*,j}}} \le \eps$ for all $i \neq
+j$.
+\end{definition}
+
+We further want all entries of $S$ to be specified with $O(\log n)$ bits. The
+algorithm maintains $Sx$ in the stream, using $O(m \log n)$ bits of space, and
+at the end outputs the estimates $\hat{x}_i = S_{*,i}^\top S x$.
+
+\begin{lemma}
+\label{L09:lem:incoherent-estimate}
+If $S$ is $\eps$-incoherent, then $\abs{\hat{x}_i - x_i} \le \eps \norm{x}_1$
+for every $i \in [n]$.
+\end{lemma}
+
+\begin{proof}
+By $\eps$-incoherence,
+\begin{equation}
+  \label{L09:eq:incoherent}
+  \hat{x}_i = \sum_{j=1}^n \inner{S_{*,i}}{S_{*,j}} x_j
+  = \norm{S_{*,i}}_2^2 \, x_i \pm \max_{j \neq i}
+    \abs{\inner{S_{*,i}}{S_{*,j}}} \cdot \norm{x}_1
+  = x_i \pm \eps \norm{x}_1 . \qedhere
+\end{equation}
+\end{proof}
+
+So we can tell which $\abs{x_i} \ge \phi \norm{x}_1$ and which $\abs{x_i} \le
+(\phi - \eps) \norm{x}_1$, which solves the $\ell_1$-heavy hitters problem.
+\added{We use an $(\eps/3)$-incoherent matrix, and output every $i$ with
+$\abs{\hat{x}_i} \ge (\phi - \eps/2) \norm{x}_1$. An $i$ with $\abs{x_i} \ge
+\phi \norm{x}_1$ has $\abs{\hat{x}_i} \ge (\phi - \eps/3) \norm{x}_1$, and an
+$i$ with $\abs{x_i} \le (\phi - \eps) \norm{x}_1$ has $\abs{\hat{x}_i} \le
+(\phi - 2\eps/3) \norm{x}_1$. The threshold needs $\norm{x}_1$. When
+all entries of $x$ are nonnegative, as in an insertion-only stream,
+$\norm{x}_1 = \sum_i x_i$ is the sum of all updates, and one counter maintains
+it exactly.}
+
+\subsubsection{Constructing incoherent matrices}
+
+But do $\eps$-incoherent matrices exist? We construct one from polynomials over
+a finite field. (In this section $d$ is a degree bound; the data matrix $A$ of
+earlier lectures does not appear.)
+
+\begin{lemma}
+\label{L09:lem:incoherent-construction}
+For every $\eps \in (0, 1)$ there is an $\eps$-incoherent matrix $S \in \R^{m
+\times n}$ with $m = O(\eps^{-2} \log^2 n)$ rows.
+\end{lemma}
+
+\begin{proof}
+Consider a prime $q = \Theta((\log n) / \eps)$, and let $d = \floor{\eps q} =
+\Theta(\log n)$. Let $p_1, \ldots, p_n$ be $n$ distinct nonzero polynomials of
+degree less than $d$ over the field $\mathbb{F}_q$, $p_i(z) = \sum_{\ell =
+0}^{d-1} a_{i,\ell} z^\ell \bmod q$. There are $q^d - 1$ such polynomials, and
+we choose the constant in $q$ so that $q^d - 1 > n$. Associate $p_i$ with the
+$i$-th column of $S$, let $m = q^2$, and partition the rows of $S$ into $q$
+groups of $q$ rows each, the groups indexed by $j \in \mathbb{F}_q$ and the
+rows within a group by $\mathbb{F}_q$. In the $j$-th group, the $i$-th column
+has a single nonzero entry, equal to $1/\sqrt{q}$, in row $p_i(j)$ of the
+group; all other entries are $0$.
+
+Each column $S_{*,i}$ has $q$ nonzero entries equal to $1/\sqrt{q}$, so
+$\norm{S_{*,i}}_2 = 1$. Columns $S_{*,i}$ and $S_{*,i'}$ share a nonzero entry
+in the $j$-th group if and only if $p_i(j) = p_{i'}(j)$, so their inner product
+is the number of $j \in \mathbb{F}_q$ with $p_i(j) = p_{i'}(j)$, multiplied by
+$1/q$. Since $p_i - p_{i'}$ is a nonzero polynomial of degree at most $d - 1$,
+it has at most $d - 1$ roots, so the inner product is at most $(d - 1)/q <
+\eps$, using $d \le \eps q$. Thus $S$ is $\eps$-incoherent, with $m = q^2 =
+O(\eps^{-2} \log^2 n)$ rows.
+\end{proof}
+
+\added{The entries of $S$ are $0$ or $1/\sqrt{q}$, so the algorithm
+can store the integer vector $\sqrt{q} \, Sx$ instead of $Sx$, and divide by
+$q$ when it computes $\hat{x}_i$. Also, $S$ itself need not be stored, since
+the column $S_{*,i}$ can be generated from $i$: for example, we can take the
+base-$q$ digits of $i$ as the coefficients of $p_i$.}
+
+\subsection{Finding the heavy hitters quickly}
+\label{L09:sec:fast}
+
+The algorithms so far compute an estimate of every $x_i$ and then cycle
+through all of them to find the heavy hitters. This is memory-efficient, but it
+needs $\Omega(n)$ time after the stream ends. We can find the top $k$ heavy
+hitters much faster with a tree-like data structure (\cref{L09:fig:tree}).
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      every node/.style={circle, draw, minimum size=4.5mm, inner sep=0pt},
+      level distance=0.95cm,
+      level 1/.style={sibling distance=4cm},
+      level 2/.style={sibling distance=2cm},
+      level 3/.style={sibling distance=1cm}]
+    \node {}
+      child {node {}
+        child {node {} child {node {}} child {node {}}}
+        child {node {} child {node {}} child {node {}}}}
+      child {node {}
+        child {node {} child {node {}} child {node {}}}
+        child {node {} child {node {}} child {node {}}}};
+  \end{tikzpicture}
+  \caption{\added{A full binary tree over $[n]$ (here $n = 8$). Level $t$ has
+    $2^t$ nodes, and a node at level $t$ stands for the $n / 2^t$ indices whose
+    binary representations share a $t$-bit prefix.}}
+  \label{L09:fig:tree}
+\end{figure}
+
+Consider the full binary tree whose leaves are the coordinates $[n]$. There are
+$2^t$ nodes at level $t$, and each node at level $t$ corresponds to the subset
+of $[n]$ of size $n / 2^t$ consisting of the indices with the same $t$-bit
+prefix. For a node $v$, let $x_v$ be the restriction of $x$ to the indices of
+$v$. We start at the level with $2k$ nodes, which partitions the coordinates
+into $2k$ groups of size $n/(2k)$. At each level $t$, we hash the $2^t$ nodes
+into $O(k)$ buckets, and repeat this $O(\log n)$ times. This is like
+CountSketch, except that in each bucket we run an approximation algorithm for
+the $2$-norm (\cref{chap:L08}) of the part of $x$ that hashes there, by
+applying a sketching matrix to the sum of the vectors $x_v$ of the nodes $v$ in
+that bucket. As for CountSketch, this estimates the norm of every node with
+additive error $O(\norm{x}_2 / \sqrt{k})$, so at each level at most $k$ nodes
+can look heavy. \added{This is because $\sum_v \norm{x_v}_2^2 =
+\norm{x}_2^2$ over the nodes $v$ of a level, so at most $k$ nodes of a level
+have $\norm{x_v}_2^2 \ge \norm{x}_2^2 / k$. Also, a node that contains a heavy
+hitter $i$ has $\norm{x_v}_2 \ge \abs{x_i}$.}
+
+At the top level the universe has only $2k$ nodes, so we find the top $k$ of
+them by computing an estimate for all of them. The main idea is that at the
+next level we only need to consider the left and right children of each of the
+$k$ nodes found at the previous level, so only $2k \ll n$ nodes. Going down
+the $\log n$ levels in this way, we examine $O(k)$ nodes per level, so $O(k
+\log n)$ nodes in total, and the leaves found at the bottom level are the
+heavy hitters. \added{Each node estimate is a median over the $O(\log n)$
+repetitions, so the search evaluates $O(k \log^2 n)$ bucket sketches, which
+takes $O(k \log^2 n)$ time when each bucket sketch has $O(1)$ counters (see
+below).} The data structure
+keeps one such table per level, so its space is $O(k \log^4 n)$
+bits\added{: there are $\log n$ levels, $O(k \log n)$ buckets per level, and
+a $2$-norm sketch in each bucket with $O(\log n)$ counters of $O(\log n)$
+bits. In fact, a $2$-norm sketch with $O(1)$ counters that succeeds with
+constant probability already suffices, since the median over repetitions
+boosts the success probability. This gives $O(k \log^3 n)$ bits}.

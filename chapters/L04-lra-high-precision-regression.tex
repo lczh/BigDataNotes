@@ -1,0 +1,685 @@
+\section{Fast Low Rank Approximation, High Precision Regression, and Leverage Score Sampling}
+\label{chap:L04}
+\chaptersource{Lecture~4, October 1, 2020, by David P.~Woodruff. Compiled
+from the scribe notes of Lichen Zhang (first half) and Jie Jiao (second half),
+and from the lecture slides.}
+
+\subsection{Recap: low rank approximation via sketching}
+\label{L04:sec:recap}
+
+Recall the \emph{low rank approximation} problem from \cref{chap:L03}: given
+$A \in \R^{n \times d}$, find a matrix of rank at most $k$ that minimizes the
+distance $\norm{A - A'}_F$ over all matrices $A'$ of rank at most $k$; the
+minimizer is $A_k$. For interpretation, one thinks of $A$ as $n$ data points,
+each in $\R^d$. In the last lecture we saw that $A_k$ can be found from the
+SVD of $A$, but this takes $O(nd^2)$ time, so we turned to a sketching-based
+method. Take a CountSketch matrix $S$ with $\poly(k/\eps) \ll n$ rows, and do
+the following:
+\begin{itemize}
+  \item Compute $SA$, which takes $\nnz(A)$ time.
+  \item Project the rows of $A$ onto the row span of $SA$.
+  \item Find a best rank-$k$ approximation of the projected rows, using a
+    method such as the SVD.
+\end{itemize}
+In \cref{chap:L03} we showed \added{that, if $S$ is an affine embedding for
+$A_k$ and $A$, then
+\begin{equation}
+  \label{L04:eq:recap-good}
+  \min_{\rank(X) \le k} \norm{XSA - A}_F^2 \le (1 + \eps) \norm{A - A_k}_F^2 ,
+\end{equation}
+and} that solving this problem is equivalent to solving
+\[
+  \min_{\rank(Y) \le k} \norm{Y - A(SA)^\dagger U\Sigma}_F ,
+\]
+where $SA = U\Sigma V^\top$ is the thin SVD of $SA$ (all zero singular values
+are removed from $\Sigma$, together with the corresponding columns of $U$ and
+$V$). One can solve this problem by computing the SVD of the matrix
+$A(SA)^\dagger U\Sigma$. However, computing the product of $A$ and
+$(SA)^\dagger U\Sigma$ might take up to $\nnz(A) \cdot \poly(k/\eps)$ time,
+which is too expensive. We now give an algorithm that takes only
+$\nnz(A) + (n + d) \cdot \poly(k/\eps)$ time to solve this problem.
+
+\subsection{Approximate projection via affine embeddings}
+\label{L04:sec:approx-projection}
+
+The computational bottleneck of the scheme above is projecting the rows of
+$A$ onto the row span of $SA$. The projection problem is just regression, so
+the problem reduces to finding a fast algorithm for approximately solving the
+regression problem
+\begin{equation}
+  \label{L04:eq:lra-regression}
+  \min_{\rank(X) \le k} \norm{X(SA) - A}_F^2 .
+\end{equation}
+Readers might recognize this as exactly the affine embedding problem
+$\min_X \norm{AX - B}_F^2$ of \cref{chap:L03}, with $SA$ playing the role of
+$A$ and $A$ playing the role of $B$\added{, after transposing, since
+$\norm{XSA - A}_F = \norm{(SA)^\top X^\top - A^\top}_F$}. So we can choose an
+affine embedding $R$ and solve the minimization problem
+\begin{equation}
+  \label{L04:eq:lra-sketched}
+  \min_{\rank(X) \le k} \norm{X(SA)R - AR}_F^2
+\end{equation}
+instead. \added{Here the sketch $R$ multiplies $XSA - A$ from the right, and
+we take $R \in \R^{d \times \poly(k/\eps)}$ to be the transpose of a
+CountSketch matrix.} Recall that for $R$ to be an affine embedding, it suffices that $R$
+have $\poly(\rank(SA)/\eps)$ columns; since $SA$ has $\poly(k/\eps)$ rows,
+$\rank(SA) \le \poly(k/\eps)$, and therefore $R$ has $\poly(k/\eps)$ columns.
+Since $R$ is an affine embedding, writing $m = \poly(k/\eps)$ for the number
+of rows of $S$,
+\[
+  \norm{XSAR - AR}_F^2 = (1 \pm \eps) \norm{XSA - A}_F^2
+  \quad \text{for all } X \in \R^{n \times m} .
+\]
+\added{Why does it suffice to solve \eqref{L04:eq:lra-sketched}? Let
+$\tilde{X}$ be an optimal solution of \eqref{L04:eq:lra-sketched} and
+$\hat{X}$ an optimal solution of \eqref{L04:eq:lra-regression}. Then
+\[
+  \norm{\tilde{X}SA - A}_F^2
+  \le \frac{\norm{\tilde{X}SAR - AR}_F^2}{1 - \eps}
+  \le \frac{\norm{\hat{X}SAR - AR}_F^2}{1 - \eps}
+  \le \frac{1 + \eps}{1 - \eps} \norm{\hat{X}SA - A}_F^2
+  \le \frac{(1 + \eps)^2}{1 - \eps} \norm{A - A_k}_F^2 ,
+\]
+where we used the affine embedding, the optimality of $\tilde{X}$, the affine
+embedding again, and \eqref{L04:eq:recap-good}. This is
+$(1 + O(\eps)) \norm{A - A_k}_F^2$, so $\tilde{X}SA$ is a good rank-$k$
+approximation.}
+
+We now analyze the new optimization problem. By the normal equations, the
+optimal solution of the unconstrained version of \eqref{L04:eq:lra-sketched}
+(with no rank constraint on $X$) is
+\[
+  X^* = AR(SAR)^\dagger ,
+\]
+and $X^* SAR$ is the projection of the rows of $AR$ onto the row span of
+$SAR$, so the rows of $AR - X^* SAR$ are orthogonal to that row span.
+\added{Since the rows of $XSAR - X^* SAR$ lie in that row span, the
+Pythagorean theorem gives, for arbitrary $X$,
+\[
+  \norm{XSAR - AR}_F^2 = \norm{X^* SAR - AR}_F^2 + \norm{XSAR - X^* SAR}_F^2 ,
+\]
+and hence}
+\[
+  \min_{\rank(X) \le k} \norm{XSAR - AR}_F^2
+  = \norm{X^* SAR - AR}_F^2
+  + \min_{\rank(X) \le k} \norm{XSAR - X^* SAR}_F^2 .
+\]
+Expanding $\norm{XSAR - X^* SAR}_F^2$, we get
+\[
+  \norm{XSAR - AR(SAR)^\dagger SAR}_F^2 = \norm{Y - AR(SAR)^\dagger SAR}_F^2
+  \qquad \text{for } Y = XSAR .
+\]
+We have reduced the problem to
+\[
+  \min_{\rank(Y) \le k} \norm{Y - AR(SAR)^\dagger SAR}_F^2 ,
+\]
+which can be solved by computing the SVD of the matrix
+$AR(SAR)^\dagger SAR$. We claim that the optimal $Y$ necessarily lies in the
+row span of $SAR$, since otherwise extra cost would be incurred, by the
+Pythagorean theorem. Therefore $Y = XSAR$ for some $X$, namely
+$X = Y(SAR)^\dagger$ \added{(which has rank at most $\rank(Y) \le k$)}.
+Recall that our goal is to compute $XSA$, so we can first compute
+$X = Y(SAR)^\dagger$, and then $XSA = Y(SAR)^\dagger SA$.
+
+We now consider the running time of the above algorithm. We can break it into
+the following steps:
+\begin{itemize}
+  \item Compute $AR$, $SAR$, and $(SAR)^\dagger$.
+  \item Compute $AR(SAR)^\dagger SAR$.
+  \item Compute the thin SVD of $AR(SAR)^\dagger SAR$, and find $Y$.
+  \item Compute $Y(SAR)^\dagger SA$.
+\end{itemize}
+Since $R$ is \added{the transpose of} a CountSketch matrix, computing $AR$ takes only $\nnz(A)$ time,
+and computing $SAR$ takes $\nnz(SA) \le d \cdot \poly(k/\eps)$ time. To
+compute $(SAR)^\dagger$, we can compute its SVD and multiply the respective
+parts, which takes $\poly(k/\eps)$ time since
+$SAR \in \R^{\poly(k/\eps) \times \poly(k/\eps)}$. Computing
+$AR(SAR)^\dagger SAR$ takes at most $n \cdot \poly(k/\eps)$ time, and
+computing its SVD takes the same amount of time. Finally, we output
+$Y(SAR)^\dagger SA$ in factored form, and we are done. The total running time
+is
+\[
+  \nnz(A) + d \cdot \poly(k/\eps) + n \cdot \poly(k/\eps)
+  = \nnz(A) + (n + d) \cdot \poly(k/\eps) .
+\]
+We summarize the algorithm in \cref{L04:alg:lra}.
+
+\begin{algorithm}[ht]
+  \caption{Low rank approximation in $\nnz(A) + (n + d) \cdot
+    \poly(k/\eps)$ time \cite{clarkson2017low}}
+  \label{L04:alg:lra}
+  \begin{algorithmic}[1]
+    \State Compute $SA$.
+    \State Compute $SAR$ and $AR$.
+    \State Compute $Y = \argmin_{\rank(Y) \le k}
+      \norm{Y - AR(SAR)^\dagger SAR}_F^2$ using the SVD.
+    \State Output $Y(SAR)^\dagger SA$ in factored form.
+  \end{algorithmic}
+\end{algorithm}
+
+The overall running time is $\nnz(A) + (n + d) \cdot \poly(k/\eps)$.
+
+\subsection{High precision regression}
+\label{L04:sec:high-precision}
+
+Recall the approximate regression problem: given $A \in \R^{n \times d}$ and
+$b \in \R^n$, output $x'$ such that
+\[
+  \norm{Ax' - b}_2 \le (1 + \eps) \min_x \norm{Ax - b}_2
+\]
+with high probability. Using the sketch-and-solve paradigm with a CountSketch
+matrix as the subspace embedding, we achieve a running time of
+$\nnz(A) + \poly(d/\eps)$ (\cref{chap:L01,chap:L02}). However, if $\eps$ is
+very small, the factor $\poly(1/\eps)$ can be unacceptably large. Our goal is
+an algorithm with running time $O(\nnz(A) + \poly(d)) \log(1/\eps)$.
+
+To get there, we introduce a gradient-based algorithm, which relies heavily on
+the following quantity.
+
+\begin{definition}[Condition number]
+\label{L04:def:condition-number}
+Let $A \in \R^{n \times d}$. The \emph{condition number} of $A$, denoted by
+$\kappa(A)$, is
+\[
+  \kappa(A) = \frac{\sup_{\norm{x}_2 = 1} \norm{Ax}_2}
+    {\inf_{\norm{x}_2 = 1} \norm{Ax}_2}
+  = \frac{\sigma_{\max}(A)}{\sigma_{\min}(A)} .
+\]
+\end{definition}
+
+The running time of our algorithm will depend on $\kappa(A)$: a large
+condition number implies a large running time. We will use sketching to reduce
+$\kappa(A)$ to $O(1)$.
+
+\subsubsection{A preconditioner from a small QR decomposition}
+
+\added{Assume that $A$ has full column rank $d$, so that the matrix $R$ below
+is invertible.} Pick a constant $\eps_0 < 1$, and let $S$ be an
+$\eps_0$-subspace embedding for $A$. We compute a QR factorization of $SA$, so
+that $SA = QR^{-1}$, where $Q$ has orthonormal columns and $R$ is an
+invertible matrix. One way to compute a QR factorization is via the thin SVD
+$SA = U\Sigma V^\top$: here $U$ has orthonormal columns, and $\Sigma V^\top$
+has inverse $V\Sigma^{-1}$, so we may take $Q = U$ and $R = V\Sigma^{-1}$.
+Since it is a thin SVD, $\Sigma$ has no zero entry on its diagonal, so it is
+invertible. \added{Also, $V$ is a $d \times d$ orthogonal matrix, since
+$\rank(SA) = \rank(A) = d$: $S$ is a subspace embedding, so $SAx = 0$ only if
+$Ax = 0$.}
+
+We make two remarks.
+\begin{enumerate}
+  \item $S$ has $\poly(d/\eps_0) = \poly(d)$ rows, so $SA$ is a
+    $\poly(d) \times d$ matrix.
+  \item $\kappa(SAR) = 1$. To see this, notice that $SAR = Q$, and $Q$ has
+    orthonormal columns, so all of its singular values are $1$. So by
+    multiplying $SA$ on the right by $R$, we squeeze the condition number of
+    $SA$ to the smallest possible value.
+\end{enumerate}
+This motivates the following claim.
+
+\begin{claim}
+\label{L04:clm:preconditioner}
+$\displaystyle \kappa(AR) \le \frac{1 + \eps_0}{1 - \eps_0}$.
+\end{claim}
+
+\begin{proof}
+Since $S$ is a subspace embedding, we have the following facts.
+\begin{itemize}
+  \item For all unit $x$,
+    \[
+      (1 - \eps_0) \norm{ARx}_2 \le \norm{SARx}_2 = \norm{Qx}_2
+      = \norm{x}_2 = 1 .
+    \]
+  \item Similarly, for all unit $x$,
+    $(1 + \eps_0) \norm{ARx}_2 \ge \norm{SARx}_2 = 1$.
+\end{itemize}
+We hence obtain, for all unit $x$,
+\begin{equation}
+  \label{L04:eq:ar-norms}
+  \frac{1}{1 + \eps_0} \le \norm{ARx}_2 \le \frac{1}{1 - \eps_0} .
+\end{equation}
+Thus the condition number of $AR$ is
+\[
+  \kappa(AR)
+  = \frac{\sup_{\norm{x}_2 = 1} \norm{ARx}_2}
+    {\inf_{\norm{x}_2 = 1} \norm{ARx}_2}
+  \le \frac{1/(1 - \eps_0)}{1/(1 + \eps_0)}
+  = \frac{1 + \eps_0}{1 - \eps_0} . \qedhere
+\]
+\end{proof}
+
+By \cref{L04:clm:preconditioner}, $R$ is a good \emph{preconditioner} for
+$A$, in the sense that it squeezes the condition number of $AR$ to a small
+constant.
+
+\subsubsection{A constant factor solution and the iteration}
+
+With $S$ in hand, a natural thing to do is to compute
+\[
+  x_0 = \argmin_x \norm{SARx - Sb}_2 .
+\]
+Let $x^* = \argmin_x \norm{ARx - b}_2$. Then $x_0$ gives a $1 + O(\eps_0)$
+approximation to $\norm{ARx^* - b}_2$ \added{(as in sketch-and-solve,
+\cref{chap:L01})}, and consequently $Rx_0$ gives a $1 + O(\eps_0)$
+approximation to $\min_x \norm{Ax - b}_2$\added{, since $R$ is invertible and
+so $\min_x \norm{Ax - b}_2 = \min_y \norm{ARy - b}_2$}. \added{For the first
+claim we take $S$ to be a subspace embedding for the column span of $[A, b]$,
+which equals the column span of $[AR, b]$ since $R$ is invertible.}
+Starting from $x_0$,
+consider the following iterative scheme:
+\begin{equation}
+  \label{L04:eq:iteration}
+  x_{t+1} \gets x_t + R^\top A^\top (b - ARx_t) .
+\end{equation}
+We will show that $\norm{AR(x_t - x^*)}_2$ decays at a rate of $O(\eps_0)$.
+Combining this fact with the initial gap $\norm{AR(x_0 - x^*)}_2$, we will
+show that $O(\log(1/\eps))$ iterations suffice to get the desired error bound.
+
+We first examine the vector $AR(x_{t+1} - x^*)$. Let $U\Sigma V^\top = AR$ be
+the SVD of $AR$. Then
+\begin{align*}
+  AR(x_{t+1} - x^*)
+  &= AR\big(x_t + R^\top A^\top (b - ARx_t) - x^*\big) \\
+  &= ARx_t - ARx^* + ARR^\top A^\top b - ARR^\top A^\top ARx_t \\
+  &= AR(x_t - x^*) + ARR^\top A^\top ARx^* - ARR^\top A^\top ARx_t \\
+  &= \big(AR - ARR^\top A^\top AR\big)(x_t - x^*) \\
+  &= \big(U\Sigma V^\top - U\Sigma V^\top V\Sigma U^\top U\Sigma V^\top\big)
+     (x_t - x^*) \\
+  &= \big(U\Sigma V^\top - U\Sigma^3 V^\top\big)(x_t - x^*) \\
+  &= U\big(\Sigma - \Sigma^3\big)V^\top (x_t - x^*) .
+\end{align*}
+The third equality holds since $x^*$ satisfies the normal equations\added{
+$(AR)^\top AR x^* = (AR)^\top b$}.
+
+What are the singular values of $AR$? In the proof of
+\cref{L04:clm:preconditioner}, \eqref{L04:eq:ar-norms} in fact shows that all
+singular values of $AR$ lie in $1 \pm O(\eps_0)$, and
+$(1 \pm O(\eps_0))^3 = 1 \pm O(\eps_0)$; this means each diagonal entry of
+$\Sigma - \Sigma^3$ is a small value in the range $\pm O(\eps_0)$. Now we are
+ready to bound the $\ell_2$ norm of this vector:
+\begin{align*}
+  \norm{AR(x_{t+1} - x^*)}_2
+  &= \norm{U\big(\Sigma - \Sigma^3\big)V^\top (x_t - x^*)}_2 \\
+  &= \norm{\big(\Sigma - \Sigma^3\big)V^\top (x_t - x^*)}_2 \\
+  &\le O(\eps_0) \norm{V^\top (x_t - x^*)}_2 \\
+  &\le \frac{O(\eps_0)}{1 - O(\eps_0)} \norm{\Sigma V^\top (x_t - x^*)}_2 \\
+  &\le \big(1 + O(\eps_0)\big) O(\eps_0) \norm{\Sigma V^\top (x_t - x^*)}_2 \\
+  &= \big(O(\eps_0)^2 + O(\eps_0)\big)
+     \norm{U\Sigma V^\top (x_t - x^*)}_2 \\
+  &= O(\eps_0) \norm{AR(x_t - x^*)}_2 \\
+  &\le \frac{1}{2} \norm{AR(x_t - x^*)}_2 .
+\end{align*}
+The third step holds because a diagonal matrix scales each entry of a vector;
+\added{the fourth step uses that every diagonal entry of $\Sigma$ is at least
+$1 - O(\eps_0)$;} and the last step holds by choosing $\eps_0$ so that the
+factor is at most $1/2$.
+We get a decay rate of $O(\eps_0) \le \frac{1}{2}$ per step, so by induction
+on $t$,
+\[
+  \norm{AR(x_t - x^*)}_2 \le 2^{-t} \norm{AR(x_0 - x^*)}_2 .
+\]
+Picking $t = O(\log(1/\eps))$, the discrepancy becomes
+\[
+  \norm{AR(x_t - x^*)}_2 \le O(\eps) \norm{AR(x_0 - x^*)}_2 .
+\]
+Finally, let us compute $\norm{ARx_t - b}_2^2$. \added{By the normal
+equations, $ARx^* - b$ is orthogonal to the column span of $AR$, which
+contains $AR(x_t - x^*)$. This gives the first and third lines
+below.}
+\begin{align*}
+  \norm{ARx_t - b}_2^2
+  &= \norm{ARx^* - b}_2^2 + \norm{AR(x_t - x^*)}_2^2 \\
+  &\le \norm{ARx^* - b}_2^2 + O(\eps) \norm{AR(x_0 - x^*)}_2^2 \\
+  &= \norm{ARx^* - b}_2^2
+     + O(\eps) \Big(\norm{ARx_0 - b}_2^2 - \norm{ARx^* - b}_2^2\Big) \\
+  &\le \norm{ARx^* - b}_2^2
+     + O(\eps) \Big(\big(1 + O(\eps_0)\big) \norm{ARx^* - b}_2^2
+     - \norm{ARx^* - b}_2^2\Big) \\
+  &\le \norm{ARx^* - b}_2^2 + \frac{1}{2} O(\eps) \norm{ARx^* - b}_2^2 \\
+  &= \big(1 + O(\eps)\big) \norm{ARx^* - b}_2^2 .
+\end{align*}
+This shows that our iterative scheme finds a $1 + O(\eps)$ approximation to
+the optimal solution. \added{We output $x' = Rx_t$, so that
+$\norm{Ax' - b}_2^2 = \norm{ARx_t - b}_2^2 \le (1 + O(\eps)) \min_x
+\norm{Ax - b}_2^2$.}
+
+\subsubsection{Running time}
+
+We now analyze the running time of the algorithm.
+\begin{itemize}
+  \item Compute $SA$: picking $S$ as a CountSketch matrix, this takes
+    $\nnz(A)$ time.
+  \item Compute $R$, which can be done by an SVD of $SA$ in $\poly(d)$ time.
+    Notice that $R$ is a $d \times d$ matrix.
+  \item Compute $SAR$, which takes at most $\poly(d)$ time.
+  \item Compute $x_0$: one can simply solve the normal equations, which takes
+    $\poly(d)$ time.
+  \item Iteratively compute $x_{t+1} \gets x_t + R^\top A^\top (b - ARx_t)$.
+    We have upper bounded the number of iterations by $O(\log(1/\eps))$, so it
+    suffices to analyze the running time of a single update. The idea is to
+    perform the matrix-vector products one at a time, starting from $Rx_t$,
+    then $A(Rx_t)$, and so on, so that each matrix-vector product takes either
+    $\nnz(A)$ or $\poly(d)$ time, and the vector subtraction takes
+    $n \le \nnz(A)$ time. In total, this process takes
+    $O(\nnz(A) + \poly(d)) \log(1/\eps)$ time.
+\end{itemize}
+Thus our algorithm takes $O(\nnz(A) + \poly(d)) \log(1/\eps)$ time in total,
+as desired.
+
+\subsubsection{An alternative perspective: preconditioned gradient descent}
+\label{L04:sec:gradient-descent}
+
+We now give an interpretation of the high precision regression algorithm,
+which motivates its design. The idea is to view the objective function of the
+minimization problem as a \emph{cost function}:
+\[
+  F(x) = \frac{1}{2} \norm{Ax - b}_2^2 .
+\]
+So the problem is to minimize the cost function. The function $F$ is convex,
+so a standard algorithm is to run \emph{gradient descent} on $F$. The minimum
+satisfies the condition that the first derivative is $0$:
+\[
+  \frac{dF}{dx}
+  = \frac{1}{2} \frac{d\big(x^\top A^\top A x - 2x^\top A^\top b
+    + b^\top b\big)}{dx}
+  = A^\top A x - A^\top b = 0 .
+\]
+This gives the normal equations, and yields an alternative proof of the
+optimality of the normal equations. Instead of solving the normal equations
+directly, we iteratively improve the quality of $x$ by moving in the negative
+direction of the gradient:
+\[
+  x_{t+1} = x_t - \gamma \frac{dF}{dx}(x_t) ,
+\]
+where $\gamma$ is the step size. Plugging in the expression for
+$\frac{dF}{dx}$, we get
+\[
+  x_{t+1} = x_t - \gamma A^\top (Ax_t - b) .
+\]
+A quick fact: if $\gamma$ is sufficiently small, then this algorithm
+converges at a rate of $1 - 1/\kappa(A^\top A)$. This makes the algorithm
+almost impractical to run: since
+$\big(1 - 1/\kappa(A^\top A)\big)^{\kappa(A^\top A)} \approx 1/e$, it
+requires around $\kappa(A^\top A) = \kappa(A)^2$ iterations to improve the
+solution by a constant factor, and if $\kappa(A)$ is large, the scheme takes
+too long to converge. This is where the preconditioner $R$ comes in: $AR$ has
+a constant condition number, which means the quality of the solution improves
+by a constant factor after only a constant number of iterations. Moreover, by
+using sketching we find a good initial solution, which is only a constant
+factor away from the optimal solution; this further reduces the number of
+iterations required.
+
+To summarize, our sketching-based high precision regression algorithm can be
+viewed as a preconditioned gradient descent algorithm. One big win from using
+sketching, especially CountSketch, is that we can efficiently find a
+high-quality preconditioner and compute a good initial point. It also allows
+us to use the step size $\gamma = 1$, which significantly improves the
+running time. \added{Note that the update \eqref{L04:eq:iteration} is exactly
+$x_{t+1} = x_t - \nabla G(x_t)$ for $G(y) = \frac{1}{2} \norm{ARy - b}_2^2$,
+whose gradient is $R^\top A^\top (ARy - b)$.}
+
+\subsection{Leverage score sampling}
+\label{L04:sec:leverage}
+
+All the subspace embedding matrices we have seen so far are given by families
+of random matrices, such as Gaussian matrices, CountSketch and the SRHT. One
+issue with these subspace embeddings is that the product $SA$ is hard to
+interpret; another is that even though $A$ might be a sparse matrix, $SA$
+might not be sparse. We now study a \emph{non-oblivious} way to compute a
+subspace embedding matrix, which samples and rescales rows of the matrix $A$
+itself. So we can interpret the sampled rows as being \emph{important} in some
+way, and we can also ensure that if $A$ has sparse rows, then $SA$ has sparse
+rows. Note that this is a non-oblivious construction\added{: the distribution of
+$S$ depends on $A$}.
+
+\subsubsection{Leverage scores and the sampling matrix}
+
+\begin{definition}[Leverage score sampling matrix]
+\label{L04:def:leverage-sampling}
+Let $A = U\Sigma V^\top$ be an $n \times d$ matrix \added{of rank $d$}, written in its SVD.
+\begin{itemize}
+  \item The $i$-th leverage score of $A$ is $\ell_i = \norm{U_{i,*}}_2^2$.
+    \added{Since $\sum_{i \in [n]} \ell_i = \norm{U}_F^2 = d$, the vector
+    $(\ell_1/d, \ldots, \ell_n/d)$ is a probability distribution.}
+  \item Let $(q_1, \ldots, q_n)$ be a distribution with
+    $q_i \ge \beta \ell_i / d$ for all $i$, where $\beta$ is a parameter.
+    \added{Note that necessarily $\beta \le 1$, since
+    $1 = \sum_i q_i \ge \beta \sum_i \ell_i / d = \beta$.}
+  \item Define the sampling matrix $S = D \cdot \Omega^\top$, where
+    $D \in \R^{m \times m}$ is a diagonal rescaling matrix and
+    $\Omega \in \R^{n \times m}$ is a sampling matrix; the number $m$ of rows
+    of $S$ is a parameter that we choose to get good enough probability
+    bounds.
+  \item For each column $j$ of $\Omega$ and $D$, independently and with
+    replacement, pick a row index $i \in [n]$ with probability $q_i$, and set
+    $\Omega_{i,j} = 1$ and $D_{j,j} = 1/\sqrt{q_i \cdot m}$. \added{All other
+    entries of $\Omega$ and $D$ are $0$.}
+\end{itemize}
+\end{definition}
+
+We first argue that this construction does not depend on the choice of
+orthonormal basis for the column span of $A$.
+
+\begin{claim}
+\label{L04:clm:basis-independence}
+Let $U$ and $U'$ be two matrices with orthonormal columns that both span the
+column span of $A$. Then $\norm{e_i^\top U}_2^2 = \norm{e_i^\top U'}_2^2$ for
+all $i$.
+\end{claim}
+
+\begin{proof}
+Since both $U$ and $U'$ have column span equal to that of $A$, we have
+$U = U'Z$ for some change of basis matrix $Z \in \R^{d \times d}$. Since $U$
+and $U'$ each have orthonormal columns, $Z$ is a rotation matrix (it has
+orthonormal rows and columns, and all of its singular values are $1$).
+Indeed, suppose for contradiction that some singular value of $Z$ is not
+equal to $1$, $\sigma_i(Z) \neq 1$. Then for the corresponding unit right
+singular vector $y$ of $Z$, we have $\norm{Zy}_2 \neq 1$. However,
+$\norm{Uy}_2 = 1$, which contradicts
+$\norm{Uy}_2 = \norm{U'Zy}_2 = \norm{Zy}_2 \neq 1$.
+\added{Hence $\norm{e_i^\top U}_2^2 = \norm{e_i^\top U' Z}_2^2 =
+\norm{e_i^\top U'}_2^2$, because multiplying a row vector on the right by
+the orthogonal matrix $Z$ preserves its norm.}
+\end{proof}
+
+\subsubsection{Leverage score sampling gives a subspace embedding}
+
+We now show that the sampling matrix $S$ is a subspace embedding for the
+column span of $A$ with high probability. To get the desired probability
+bound, we again use the matrix Chernoff bound, which was also used in
+\cref{chap:L02}.
+
+\begin{theorem}[Matrix Chernoff bound]
+\label{L04:thm:matrix-chernoff}
+Let $X_1, \ldots, X_m$ be independent copies of a symmetric random matrix
+$X \in \R^{d \times d}$ with $\E[X] = 0$, $\norm{X}_2 \le \gamma$, and
+$\norm{\E[X^\top X]}_2 \le \sigma^2$. Let
+$W = \frac{1}{m} \sum_{j \in [m]} X_j$. Then for any $\eps > 0$,
+\[
+  \Pr\big[\norm{W}_2 > \eps\big]
+  \le 2d \cdot \exp\Big(-\frac{m \eps^2}{2\sigma^2 + 2\gamma\eps/3}\Big) ,
+\]
+where $\norm{W}_2 = \sup_{x \neq 0} \norm{Wx}_2 / \norm{x}_2$. \added{Since
+$W$ is symmetric, $\norm{W}_2 = \sup_{\norm{x}_2 = 1} \abs{x^\top W x}$.
+Note that, as in \cref{chap:L02}, the denominator of the exponent is
+$2\sigma^2 + 2\gamma\eps/3$ and not $\sigma^2 + \gamma\eps/3$. The factor $2$
+is needed, and it changes only the constants below.}
+\end{theorem}
+
+Let $i(j)$ denote the index of the row of $U$ sampled in the $j$-th trial, so
+that $U_{i(j),*}$ is the $j$-th sampled row of $U$.
+
+\begin{claim}
+\label{L04:clm:chernoff-premise}
+The random matrices
+\[
+  X_j = I_d - \frac{U_{i(j),*}^\top U_{i(j),*}}{q_{i(j)}} ,
+  \qquad j \in [m] ,
+\]
+together with $\gamma = 1 + \frac{d}{\beta}$ and
+$\sigma^2 = \frac{d}{\beta} - 1$, satisfy the premise of the matrix Chernoff
+bound (\cref{L04:thm:matrix-chernoff}).
+\end{claim}
+
+\begin{proof}
+Since the trials in the construction of $S$ are independent, the $X_j$ are
+independent copies of a symmetric $d \times d$ random matrix $X$. For each
+$j$,
+\[
+  \E[X_j]
+  = I_d - \E\Big[\frac{U_{i(j),*}^\top U_{i(j),*}}{q_{i(j)}}\Big]
+  = I_d - \sum_{i \in [n]} q_i \cdot \frac{U_{i,*}^\top U_{i,*}}{q_i}
+  = I_d - I_d = 0 ,
+\]
+since $\sum_i U_{i,*}^\top U_{i,*} = U^\top U = I_d$, as $U$ has orthonormal
+columns. Also,
+\[
+  \norm{X_j}_2
+  \le \norm{I_d}_2 + \frac{\norm{U_{i(j),*}^\top U_{i(j),*}}_2}{q_{i(j)}}
+  \le 1 + \max_i \frac{\norm{U_{i,*}}_2^2}{q_i}
+  \le 1 + \frac{d}{\beta} ,
+\]
+where the last inequality holds because our distribution has
+$q_i \ge \beta \norm{U_{i,*}}_2^2 / d$. In addition, for each $j$\added{, using
+$U_{i,*} U_{i,*}^\top = \norm{U_{i,*}}_2^2 = \ell_i$},
+\begin{align*}
+  \E[X_j^\top X_j]
+  &= I_d - 2\E\Big[\frac{U_{i(j),*}^\top U_{i(j),*}}{q_{i(j)}}\Big]
+     + \E\Big[\frac{U_{i(j),*}^\top U_{i(j),*} U_{i(j),*}^\top
+     U_{i(j),*}}{q_{i(j)}^2}\Big] \\
+  &= \E\Big[\frac{U_{i(j),*}^\top U_{i(j),*} U_{i(j),*}^\top
+     U_{i(j),*}}{q_{i(j)}^2}\Big] - I_d \\
+  &= \E\Big[\frac{\ell_{i(j)} \, U_{i(j),*}^\top U_{i(j),*}}
+     {q_{i(j)}^2}\Big] - I_d
+   = \sum_{i \in [n]} \frac{\ell_i}{q_i} U_{i,*}^\top U_{i,*} - I_d \\
+  &\preceq \frac{d}{\beta} \sum_{i \in [n]} U_{i,*}^\top U_{i,*} - I_d
+   = \Big(\frac{d}{\beta} - 1\Big) I_d ,
+\end{align*}
+where $C \preceq D$ means that $x^\top C x \le x^\top D x$ for all $x$.
+\added{Since $\E[X_j^\top X_j]$ is also positive semidefinite, this gives
+$\norm{\E[X_j^\top X_j]}_2 \le \frac{d}{\beta} - 1$.}
+\end{proof}
+
+Using the random matrices $X_j$ of \cref{L04:clm:chernoff-premise}, we now
+show that $S$ is a subspace embedding.
+
+\begin{theorem}[Leverage score sampling gives a subspace embedding]
+\label{L04:thm:leverage-se}
+Let $\eps \in (0, 1)$. If $m = \Theta\big(d \log d / (\beta \eps^2)\big)$
+with a large enough constant, then with probability at least
+$1 - 1/\poly(d)$, $\norm{SAx}_2^2 = (1 \pm \eps) \norm{Ax}_2^2$ for all
+$x \in \R^d$.
+\end{theorem}
+
+\begin{proof}
+Consider the SVD $A = U\Sigma V^\top$. Because $U$ and $A$ have the same
+column span, the claim is equivalent to showing
+$\norm{SUy}_2^2 = (1 \pm \eps) \norm{Uy}_2^2 = (1 \pm \eps) \norm{y}_2^2$ for
+all $y \in \R^d$. We can show this by showing that
+$\norm{U^\top S^\top S U - I_d}_2 \le \eps$ with probability at least
+$1 - 1/\poly(d)$.
+
+We use the matrix Chernoff bound on the mean-zero random matrices $X_j$
+defined above. By \cref{L04:clm:chernoff-premise}, we have
+$\gamma = 1 + \frac{d}{\beta}$ and $\sigma^2 = \frac{d}{\beta} - 1$. By
+construction of $S$ we have
+\[
+  U^\top S^\top S U
+  = \frac{1}{m} \sum_{j=1}^m \frac{1}{q_{i(j)}}
+    U_{i(j),*}^\top U_{i(j),*} .
+\]
+This implies
+\[
+  W = \frac{1}{m} \sum_{j \in [m]} X_j
+  = I_d - \frac{1}{m} \sum_{j=1}^m \frac{1}{q_{i(j)}}
+    U_{i(j),*}^\top U_{i(j),*}
+  = I_d - U^\top S^\top S U .
+\]
+\added{Since $\eps < 1$ and $\beta \le 1 \le d$, we have
+$2\sigma^2 + 2\gamma\eps/3 \le \frac{2d}{\beta} + \frac{2}{3} \cdot
+\frac{2d}{\beta} = \frac{10 d}{3 \beta}$.} Hence the matrix Chernoff bound gives
+\begin{equation}
+  \label{L04:eq:leverage-tail}
+  \Pr\big[\norm{I_d - U^\top S^\top S U}_2 > \eps\big]
+  \le 2d \cdot e^{-m \eps^2 \Theta(\beta/d)} .
+\end{equation}
+Recall that we control the number $m$ of trials, so we can set
+$m = \Theta\big(d \log d / (\beta \eps^2)\big)$ to get
+$\Pr\big[\norm{I_d - U^\top S^\top S U}_2 > \eps\big] \le 2d \cdot
+e^{-c \ln d} = 2d^{1 - c}$, where the constant $c$ can be made as large as we
+like by choosing the constant in $m$ large enough; for $c > 2$ this is
+$1/\poly(d)$.
+\added{More generally, \eqref{L04:eq:leverage-tail} is at most $\delta$ once
+$m = \Theta\big(d \log(d/\delta) / (\beta \eps^2)\big)$.}
+\end{proof}
+
+\subsubsection{Fast computation of leverage scores}
+
+Naively, we need to compute the SVD of $A$ to compute the leverage scores.
+Instead, suppose we compute $SA$ for an $\eps_0$-subspace embedding $S$, and
+then compute $SA = QR^{-1}$ as in
+\cref{L04:sec:high-precision}. As shown in the first part of this lecture
+(\cref{L04:clm:preconditioner}), $\kappa(SAR) = 1$ and
+$\kappa(AR) \le \frac{1 + \eps_0}{1 - \eps_0}$. Instead of computing the
+leverage score $\ell_i$ as a squared row norm of a matrix with orthonormal
+columns spanning the column span of $A$, we approximate it by the squared row
+norm of $AR$, and compute
+\[
+  \ell_i' = \norm{e_i^\top AR}_2^2 .
+\]
+
+\begin{claim}
+\label{L04:clm:approx-leverage}
+$\ell_i = (1 \pm O(\eps_0)) \ell_i'$ for all $i \in [n]$.
+\end{claim}
+
+\begin{proof}
+Since $AR$ has the same column span as $A$, we can write a QR decomposition
+of $AR$ as $AR = UT^{-1}$, where $U$ has orthonormal columns and $T$ is
+invertible. Since $S$ is a subspace embedding for the column span of $A$, for
+any vector $x$ we have
+\[
+  (1 - \eps_0) \norm{ARx}_2 \le \norm{SARx}_2 = \norm{x}_2
+  \quad \text{and} \quad
+  (1 + \eps_0) \norm{ARx}_2 \ge \norm{SARx}_2 = \norm{x}_2 .
+\]
+Combining these two statements, for any vector $x$,
+\[
+  \big(1 \pm O(\eps_0)\big) \norm{x}_2 = \norm{ARx}_2 = \norm{UT^{-1}x}_2
+  = \norm{T^{-1}x}_2 .
+\]
+So all the singular values of $T^{-1}$, and hence of $T$, lie in the interval
+$[1 - O(\eps_0), 1 + O(\eps_0)]$, and $\norm{zT}_2 = (1 \pm O(\eps_0))
+\norm{z}_2$ for every row vector $z$. Therefore, for the $i$-th leverage
+score (computed with the basis $U$, which is allowed by
+\cref{L04:clm:basis-independence}),
+\[
+  \ell_i = \norm{e_i^\top U}_2^2 = \norm{e_i^\top ART}_2^2
+  = \big(1 \pm O(\eps_0)\big) \norm{e_i^\top AR}_2^2
+  = \big(1 \pm O(\eps_0)\big) \ell_i' . \qedhere
+\]
+\end{proof}
+
+But note that $R$ may be a dense matrix, so we cannot compute $AR$ in
+$\nnz(A)$ time. Instead, we approximate the squared row norms of $AR$ by
+those of $ARG$, where $G$ is a $d \times O(\log n)$ matrix of i.i.d.\ normal
+random variables \added{with variance $1/t$, where $t = O(\log n)$ is the
+number of columns of $G$}. Here it suffices to set $\eps_0$ to be a constant. Since
+$G$ is Gaussian, for every fixed row vector $z$,
+\[
+  \Pr\Big[\norm{zG}_2^2 = \Big(1 \pm \frac{1}{2}\Big) \norm{z}_2^2\Big]
+  \ge 1 - \frac{1}{n^2} .
+\]
+This means we can instead set $\ell_i' = \norm{e_i^\top ARG}_2^2$, and still
+get every $\ell_i'$ within a constant factor of $\ell_i$ with high probability
+\added{(by a union bound over the $n$ rows)}. Computing $\ell_i' =
+\norm{e_i^\top ARG}_2^2$ only takes $(\nnz(A) + d^2) \log n$ time
+\added{(first compute the $d \times O(\log n)$ matrix $RG$, then $A(RG)$)}.
+
+\added{To use these approximations for sampling, we set
+$q_i = \ell_i' / \sum_{i'} \ell_{i'}'$. If $c_1 \ell_i \le \ell_i' \le c_2
+\ell_i$ for all $i$, then $\sum_{i'} \ell_{i'}' \le c_2 d$, so
+$q_i \ge (c_1/c_2) \ell_i / d$. Thus $q$ satisfies
+\cref{L04:def:leverage-sampling} with the constant $\beta = c_1/c_2$, and
+\cref{L04:thm:leverage-se} applies with $m = O(d \log d / \eps^2)$.}
+So with leverage score sampling done this way, we can solve regression in
+$\nnz(A) \log n + \poly(d (\log n)/\eps)$ time.

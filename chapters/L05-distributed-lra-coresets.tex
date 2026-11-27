@@ -1,0 +1,623 @@
+\section{Distributed Low Rank Approximation and Coresets}
+\label{chap:L05}
+\chaptersource{Lecture~5, October 8, 2020, by David P.~Woodruff. Compiled
+from the scribe notes of Chris Seiler (first half) and Ziyi Guan (second
+half), and from the lecture slides. A few short passages marked as added are
+filled in from the lecture slides or supply missing steps.}
+
+So far we have seen sketching-based algorithms for computing rank-$k$
+approximations to an input matrix $A \in \R^{n \times d}$
+(\cref{chap:L03,chap:L04}). However, there are instances in which $A$ is too
+large to store on a single server; instead, $A$ is distributed among $s$
+servers. In this case we would like to solve the same low rank approximation
+problem, but now modeling the cost of both computation \emph{and}
+communication.
+
+\subsection{The distributed setting}
+\label{L05:sec:setting}
+
+\begin{definition}[Arbitrary partition model]
+\label{L05:def:arbitrary}
+In the \emph{arbitrary partition model}, the matrix $A \in \R^{n \times d}$
+is distributed among $s$ servers as
+\[
+  A = A^1 + A^2 + \cdots + A^s,
+\]
+where $A^t \in \R^{n \times d}$ denotes the matrix of server $t \in [s]$.
+\end{definition}
+
+\begin{example}
+\label{L05:ex:shops}
+There are $s$ shops, each serving the same set of $n$ customers and $d$
+products. The $t$-th shop tracks a matrix $A^t$, where $A^t_{ij}$ is the
+number of times customer $i$ bought product $j$ at this particular shop. Then
+the customer-product matrix $A = A^1 + \cdots + A^s$ of the arbitrary
+partition model has entries that count the total number of times each
+customer purchased each product.
+\end{example}
+
+The arbitrary partition model is not the only setting in which we consider
+the problem; the following, less general, setting is often a useful model
+for distributed matrices.
+
+\begin{definition}[Row partition model]
+\label{L05:def:row}
+In the \emph{row partition model}, each of the $s$ servers holds a subset of
+the rows of $A$. Typically $A$ is given by the block matrix
+\[
+  A =
+  \begin{bmatrix}
+    A^1 \\ A^2 \\ \vdots \\ A^s
+  \end{bmatrix}.
+\]
+\end{definition}
+
+\added{In terms of \cref{L05:ex:shops}, the row partition model is the special
+case in which each customer shops in only one shop.}
+
+\subsubsection{The communication model}
+\label{L05:sec:coordinator}
+
+To solve distributed low rank approximation we need a way to account for
+communication costs. Typically we assume the following model.
+
+\begin{definition}[Coordinator model]
+\label{L05:def:coordinator}
+In the \emph{coordinator model}, each of the $s$ servers may communicate in
+both directions with a coordinator node, and with no one else; see
+\cref{L05:fig:coordinator}.
+\end{definition}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+      box/.style={draw, fill=gray!20, minimum width=0.55cm,
+        minimum height=0.55cm}]
+    \node[box, label=right:{Coordinator}] (C) at (0,2.4) {};
+    \node[box, label=below:{Server $1$}] (S1) at (-3.2,0) {};
+    \node[box, label=below:{Server $2$}] (S2) at (-1.2,0) {};
+    \node at (1.0,0) {$\cdots$};
+    \node[box, label=below:{Server $s$}] (Ss) at (3.2,0) {};
+    \foreach \v in {S1,S2,Ss}
+      \draw[{Latex}-{Latex}] (C) -- (\v);
+  \end{tikzpicture}
+  \caption{The communication allowed in the coordinator model.}
+  \label{L05:fig:coordinator}
+\end{figure}
+
+\begin{remark}
+\label{L05:rem:p2p}
+A similarly defined \emph{peer-to-peer} model allows communication between
+any two nodes. There are two reasons we only consider the coordinator model.
+First, communication in a peer-to-peer setting is difficult to analyze: there
+are $\binom{s}{2}$ links, and communication is not necessarily synchronized.
+Second, we do not lose much power in the coordinator model: we can simulate
+the peer-to-peer model up to a factor of $2$ in the number of messages, plus
+an additive $O(\log s)$ bits per message. Each server simply sends its
+message to the coordinator, specifying the target server in $O(\log s)$ bits,
+and the coordinator forwards the message.
+\end{remark}
+
+\subsubsection{Communication cost of low rank approximation}
+\label{L05:sec:cost}
+
+\begin{itemize}
+  \item \textbf{Input:} a matrix $A \in \R^{n \times d}$ stored on $s$ servers
+    in the arbitrary partition model. Server $t$ holds a matrix $A^t \in
+    \R^{n \times d}$, and the entries of each $A^t$ are $O(\log(nd))$-bit
+    integers.
+  \item \textbf{Output:} every server must output the same $k$-dimensional
+    subspace $W \subseteq \R^d$. If $P \in \R^{d \times d}$ denotes the
+    projection matrix onto $W$, the resulting approximation is
+    \[
+      C = A^1 P + A^2 P + \cdots + A^s P = AP,
+    \]
+    the projection of the rows of $A$ onto $W$. We want $C$ to be a good
+    estimate of the best rank-$k$ approximation $A_k$ of $A$; precisely, we
+    want
+    \[
+      \norm{A - C}_F \le (1 + \eps) \norm{A - A_k}_F
+    \]
+    for an accuracy parameter $\eps$.
+  \item \textbf{Resources:} we want to minimize the total communication (in
+    bits\added{, or in words of $O(\log(nd))$ bits as in the bounds below}),
+    as well as the total computation. We also want a protocol with $O(1)$ \emph{round
+    complexity}, the number of back-and-forth rounds of messages needed to
+    compute the answer. \added{Ideally, we also want the computation to run
+    in input sparsity time. One application of distributed low rank
+    approximation is $k$-means clustering.}
+\end{itemize}
+
+\subsubsection{Work on distributed low rank approximation}
+\label{L05:sec:work}
+
+There are several existing approaches to the problem.
+
+\begin{itemize}
+  \item The \cite{feldman2020turning} protocol applies to the row partition model and uses
+    $O(sdk/\eps)$ \emph{real numbers} of communication. Although the
+    communication does not depend on $n$, communicating real numbers is
+    generally avoided, since an arbitrary real number can encode an unbounded
+    amount of information. With a fixed precision, the bit complexity can be
+    large. Furthermore, \cite{feldman2020turning} needs the running time of an SVD of the input
+    $A$ \added{(see also \cite{balcan2014improved})}.
+  \item The \cite{kannan2014principal} protocol uses $O(skd/\eps)$ words of communication in the
+    arbitrary partition model, and has a faster running time with respect to
+    $n$. However, \cite{kannan2014principal} is still not optimal in its communication: we would
+    like to remove the $\eps$ from the denominator of the leading term $skd$.
+  \item The \cite{boutsidis2016optimal} protocol uses $O(skd) + \poly(sk/\eps)$ words of
+    communication, again in the arbitrary partition model, improving on the
+    leading term of \cite{kannan2014principal}. Furthermore, its computation can be done in input
+    sparsity time.
+\end{itemize}
+
+\begin{remark}
+\label{L05:rem:lower-bound}
+The \cite{boutsidis2016optimal} protocol has a matching lower bound on the leading term of the
+communication: $\Omega(skd)$ words of communication are required in general.
+Intuitively, if the subspace $W$ is represented by a $k \times d$ matrix with
+orthonormal rows (which we also call $W$), it is possible that most servers
+have little knowledge of $W$. Since each server must learn $W$, loosely
+speaking the $kd$ entries of $W$ have to be sent to each of the $s$ servers.
+This idea can be formalized to prove the bound.
+\end{remark}
+
+\begin{remark}
+\label{L05:rem:variants}
+Several variants of low rank approximation are considered in the literature.
+The \cite{balcan2016communication} protocol handles kernel low rank approximation, which seeks a
+rank-$k$ approximation to $A$ after applying a ``kernel map'' $f\colon \R^d
+\to \R^{d'}$ to each row of $A$. Other variants concern implicit matrices
+\cite{woodruff2016distributed} and sparsity \cite{boutsidis2016optimal}.
+\end{remark}
+
+We now go through three protocols in turn: \cite{feldman2020turning}
+(\cref{L05:sec:coreset,L05:sec:unions,L05:sec:fss}), \cite{kannan2014principal}
+(\cref{L05:sec:kvw}) and \cite{boutsidis2016optimal} (\cref{L05:sec:bwz}).
+
+\subsection{Constructing a coreset \texorpdfstring{\cite{feldman2020turning}}{[FSS20]}}
+\label{L05:sec:coreset}
+
+The first protocol, \cite{feldman2020turning}, is built on the following object. Let $A \in
+\R^{n \times d}$ and let $A = U \Sigma V^\top$ be its SVD. For an integer
+$m$, let $\Sigma_m$ agree with $\Sigma$ on the first $m$ diagonal entries
+(the $m$ largest singular values) and be $0$ otherwise, so that $A_m = U
+\Sigma_m V^\top$ is a best rank-$m$ approximation of $A$.
+
+\begin{definition}[Coreset]
+\label{L05:def:coreset}
+The matrix $\Sigma_m V^\top$, together with the scalar $c = \norm{A -
+A_m}_F^2$, is called a \emph{coreset} for $A$.
+\end{definition}
+
+\added{Throughout, ``projection'' means orthogonal projection ($P^2 = P =
+P^\top$).} Below, $X$ is the projection onto a $k$-dimensional subspace of
+$\R^d$, and $Y = I_d - X$ is the projection onto its orthogonal complement,
+a $(d-k)$-dimensional subspace.
+
+\begin{claim}[{\cite{feldman2020turning}}]
+\label{L05:clm:coreset}
+Let $m = k + k/\eps$. For all projection matrices $Y = I_d - X$ onto
+$(d-k)$-dimensional subspaces,
+\[
+  \norm{AY}_F^2 \le \norm{\Sigma_m V^\top Y}_F^2 + c
+  \le (1 + \eps) \norm{AY}_F^2,
+\]
+where $c = \norm{A - A_m}_F^2$ does not depend on $Y$.
+\end{claim}
+
+\added{We can assume that $k/\eps$ is an integer, since rounding it up only
+helps in the proof below.}
+
+Before proving this claim, we make a few observations. The coreset satisfies
+$\Sigma_m V^\top = \Sigma_m V_m^\top$, where $V_m^\top$ is $V^\top$ with all
+but its first $m$ rows zeroed out, since $\Sigma_m$ has only $m$ nonzero
+diagonal entries. A consequence of \cref{L05:clm:coreset} is that it suffices
+to know $\Sigma_m V_m^\top$, which has only $md \ll nd$ parameters
+\added{(together with the single number $c$)}, to answer queries about $\norm{AY}_F^2$ up to a
+factor $1 + \eps$. The guarantee is similar to what we have seen for
+sketching matrices. Indeed, we can think of the sketching matrix as $S =
+U_m^\top$, where $U_m \in \R^{n \times m}$ consists of the first $m$ columns
+of $U$. Then $SA = U_m^\top U \Sigma V^\top = \Sigma_m V^\top$ is the sketch,
+which is exactly the coreset \added{(up to the zero rows of $\Sigma_m
+V^\top$, which $SA$ omits)}.
+
+One final observation: let $\tilde Y$ be a projection onto a
+$(d-k)$-dimensional subspace that minimizes $\norm{\Sigma_m V^\top Y}_F^2$,
+and let $Y^*$ be one that minimizes $\norm{AY}_F^2$. Then
+\begin{align}
+  \norm{A \tilde Y}_F^2
+  &\le \norm{\Sigma_m V^\top \tilde Y}_F^2 + c
+    \label{L05:eq:cons1} \\
+  &\le \norm{\Sigma_m V^\top Y^*}_F^2 + c
+    \label{L05:eq:cons2} \\
+  &\le (1 + \eps) \norm{A Y^*}_F^2
+    \label{L05:eq:cons3} \\
+  &= (1 + \eps) \norm{A - A_k}_F^2.
+    \label{L05:eq:cons4}
+\end{align}
+Inequalities \eqref{L05:eq:cons1} and \eqref{L05:eq:cons3} follow from
+\cref{L05:clm:coreset}, and \eqref{L05:eq:cons2} holds because $\tilde Y$ is
+the minimizer. For \eqref{L05:eq:cons4}, write $Y^* = I_d - X^*$, where $X^*$
+is the projection onto the complementary $k$-dimensional subspace; since
+$X^*$ is a $k$-dimensional projection minimizing $\norm{A - AX}_F^2 =
+\norm{AY}_F^2$, we have $AX^* = A_k$.
+
+The following lemma is used in the proof of \cref{L05:clm:coreset}.
+
+\begin{lemma}
+\label{L05:lem:projection}
+A projection matrix $P$ does not increase lengths: for every matrix $A$,
+$\norm{AP}_F^2 \le \norm{A}_F^2$.
+\end{lemma}
+
+\begin{proof}
+Recall that all singular values of a projection matrix are $0$ or $1$. For
+any matrices $A$ and $B$,
+\begin{equation}
+\label{L05:eq:frob-op}
+  \norm{AB}_F^2 = \sum_{\text{rows } i} \norm{A_{i,*} B}_2^2
+  \le \sum_{\text{rows } i} \norm{A_{i,*}}_2^2 \norm{B}_2^2
+  = \norm{A}_F^2 \norm{B}_2^2,
+\end{equation}
+by the definition of the operator norm. For $B = P$ the operator norm is
+$\norm{P}_2^2 = \sigma_{\max}(P)^2 \le 1$, and the lemma follows.
+\end{proof}
+
+\begin{proof}[Proof of \cref{L05:clm:coreset}]
+First we show $\norm{AY}_F^2 \le \norm{\Sigma_m V^\top Y}_F^2 + c$. Write
+\[
+  \norm{AY}_F^2
+  = \norm{U \Sigma_m V^\top Y + U (\Sigma - \Sigma_m) V^\top Y}_F^2.
+\]
+The first term only involves the first $m$ columns of $U$, and the second
+term only involves the remaining columns. Since $U$ has orthonormal columns,
+the columns of the two terms are orthogonal, and by the Pythagorean theorem
+\[
+  \norm{AY}_F^2
+  = \norm{U \Sigma_m V^\top Y}_F^2 + \norm{U (\Sigma - \Sigma_m) V^\top Y}_F^2.
+\]
+Multiplying by $U$, which has orthonormal columns, does not change the
+Frobenius norm. In the second term $Y$ is a projection matrix, so by
+\cref{L05:lem:projection},
+\[
+  \norm{AY}_F^2
+  \le \norm{\Sigma_m V^\top Y}_F^2 + \norm{U (\Sigma - \Sigma_m) V^\top}_F^2
+  = \norm{\Sigma_m V^\top Y}_F^2 + \norm{A - A_m}_F^2
+  = \norm{\Sigma_m V^\top Y}_F^2 + c,
+\]
+as desired.
+
+Now we prove the second inequality, $\norm{\Sigma_m V^\top Y}_F^2 + c \le (1
++ \eps) \norm{AY}_F^2$. Subtracting $\norm{AY}_F^2$ from both sides and using
+the definition of $c$, it suffices to show
+\[
+  \norm{\Sigma_m V^\top Y}_F^2 + \norm{A - A_m}_F^2 - \norm{AY}_F^2
+  \le \eps \norm{AY}_F^2.
+\]
+Since $Y = I_d - X$, we have $M Y + M X = M$ for every matrix $M$.
+Furthermore, $X$ and $Y$ project onto complementary subspaces, so $X$ and $Y$
+have orthogonal rows, and we can apply the Pythagorean theorem:
+$\norm{MY}_F^2 = \norm{M}_F^2 - \norm{MX}_F^2$. \added{To see this, note that
+$XY = X - X^2 = 0$, so $(MX)(MY)^\top = M X Y M^\top = 0$, and every row of
+$MX$ is orthogonal to every row of $MY$.} Applying this with $M = \Sigma_m V^\top$
+and with $M = A$,
+\begin{align*}
+  &\norm{\Sigma_m V^\top Y}_F^2 + \norm{A - A_m}_F^2 - \norm{AY}_F^2 \\
+  &\qquad = \norm{\Sigma_m V^\top}_F^2 - \norm{\Sigma_m V^\top X}_F^2
+     + \norm{A - A_m}_F^2 - \norm{A}_F^2 + \norm{AX}_F^2 \\
+  &\qquad = \norm{U \Sigma_m V^\top}_F^2 - \norm{\Sigma_m V^\top X}_F^2
+     + \norm{A - A_m}_F^2 - \norm{A}_F^2 + \norm{AX}_F^2 \\
+  &\qquad = \norm{A_m}_F^2 - \norm{\Sigma_m V^\top X}_F^2
+     + \norm{A - A_m}_F^2 - \norm{A}_F^2 + \norm{AX}_F^2,
+\end{align*}
+using first that $U$ has orthonormal columns and then the definition of
+$A_m$. Now we apply the Pythagorean theorem again, noting that $A_m + (A -
+A_m) = A$ and that $A_m$ and $A - A_m$ have orthogonal columns, so
+$\norm{A_m}_F^2 + \norm{A - A_m}_F^2 = \norm{A}_F^2$:
+\begin{align*}
+  \norm{\Sigma_m V^\top Y}_F^2 + \norm{A - A_m}_F^2 - \norm{AY}_F^2
+  &= \norm{AX}_F^2 - \norm{\Sigma_m V^\top X}_F^2 \\
+  &= \norm{U \Sigma V^\top X}_F^2 - \norm{U \Sigma_m V^\top X}_F^2 \\
+  &= \norm{U (\Sigma - \Sigma_m) V^\top X}_F^2,
+\end{align*}
+where we once again used orthogonality and that $U$ has orthonormal columns.
+\added{Applying \eqref{L05:eq:frob-op} to transposes, we get for all
+matrices $C$ and $D$
+\[
+  \norm{CD}_F = \norm{D^\top C^\top}_F \le \norm{D^\top}_F \norm{C^\top}_2
+  = \norm{C}_2 \norm{D}_F.
+\]}
+Hence
+\[
+  \norm{U (\Sigma - \Sigma_m) V^\top X}_F^2
+  \le \norm{U (\Sigma - \Sigma_m) V^\top}_2^2 \, \norm{X}_F^2.
+\]
+The first factor is in SVD form, so its largest singular value, which equals
+its operator norm, is $\sigma_{m+1}$. In the second factor, $X$ is a rank-$k$
+projection matrix, which has exactly $k$ singular values equal to $1$ (and
+the rest $0$). Therefore
+\begin{align*}
+  \norm{U (\Sigma - \Sigma_m) V^\top}_2^2 \, \norm{X}_F^2
+  &= \sigma_{m+1}^2 \sum_{i=1}^k 1^2 = \sigma_{m+1}^2 k \\
+  &\le \eps \sigma_{m+1}^2 (m - k) \\
+  &\le \eps \sum_{i=k+1}^{m} \sigma_i^2 \\
+  &\le \eps \sum_{i=k+1}^{d} \sigma_i^2 = \eps \norm{A - A_k}_F^2 \\
+  &\le \eps \norm{AY}_F^2,
+\end{align*}
+as desired. The second line uses the definition of $m$, the third uses that
+the singular values are nonincreasing down the diagonal, and the fourth uses
+properties of the Frobenius norm. The last line holds
+because $\norm{A - A_k}_F^2 = \norm{AY^*}_F^2$, where $Y^*$ is a projection
+onto a $(d-k)$-dimensional subspace that minimizes $\norm{AY}_F^2$.
+\end{proof}
+
+\subsection{Unions of coresets}
+\label{L05:sec:unions}
+
+Suppose we have matrices $A^1, \ldots, A^s$
+\added{(with $A^t \in \R^{n_t \times d}$)}, and for each $t$
+we construct the coreset $\Sigma^t_m (V^t)^\top$ of $A^t$ as in
+\cref{L05:sec:coreset}, together with $c^t = \norm{A^t - (A^t)_m}_F^2$. Then, for
+the matrix $A$ formed by concatenating the rows of $A^1, \ldots, A^s$, we
+have
+\[
+  \sum_{t=1}^s \Bigl( \norm{\Sigma^t_m (V^t)^\top Y}_F^2 + c^t \Bigr)
+  = (1 \pm \eps) \norm{AY}_F^2.
+\]
+Let $B$ be the matrix obtained by concatenating the rows of
+$\Sigma^1_m (V^1)^\top, \ldots, \Sigma^s_m (V^s)^\top$. Suppose we compute
+the SVD $B = U_B \Sigma_B V_B^\top$, the coreset $(\Sigma_B)_m V_B^\top$ of
+$B$, and $c^B = \norm{B - B_m}_F^2$. Then
+\[
+  \norm{(\Sigma_B)_m V_B^\top Y}_F^2 + c^B + \sum_t c^t
+  = (1 \pm \eps) \norm{BY}_F^2 + \sum_t c^t
+  = (1 \pm O(\eps)) \norm{AY}_F^2.
+\]
+Thus $(\Sigma_B)_m V_B^\top$ together with the constant $c^B + \sum_t c^t$ is
+a coreset for $A$.
+
+\added{To see this, note that since the rows are concatenated,
+$\norm{AY}_F^2 = \sum_t \norm{A^t Y}_F^2$ and $\norm{BY}_F^2 = \sum_t
+\norm{\Sigma^t_m (V^t)^\top Y}_F^2$. Applying the one-sided bounds of
+\cref{L05:clm:coreset} first to each $A^t$ and then to $B$, we get
+\begin{align*}
+  \norm{AY}_F^2
+  &\le \norm{BY}_F^2 + \sum_t c^t
+  \le \norm{(\Sigma_B)_m V_B^\top Y}_F^2 + c^B + \sum_t c^t \\
+  &\le (1 + \eps) \norm{BY}_F^2 + \sum_t c^t
+  \le (1 + \eps) \Bigl( \norm{BY}_F^2 + \sum_t c^t \Bigr)
+  \le (1 + \eps)^2 \norm{AY}_F^2.
+\end{align*}
+So the merged coreset satisfies the guarantee of \cref{L05:clm:coreset} with
+$(1 + \eps)^2 = 1 + O(\eps)$ in place of $1 + \eps$, and the chain
+\eqref{L05:eq:cons1}--\eqref{L05:eq:cons4} applies to it with this factor.}
+
+\subsection{The \texorpdfstring{\cite{feldman2020turning}}{[FSS20]} row partition protocol}
+\label{L05:sec:fss}
+
+With unions of coresets in hand, we obtain the protocol of
+\cref{L05:alg:fss} for the row partition model.
+
+\begin{algorithm}[htbp]
+\caption{The \cite{feldman2020turning} protocol (row partition model)}
+\label{L05:alg:fss}
+\begin{algorithmic}[1]
+  \State Server $t$ sends the coordinator the top $k/\eps + k$ principal
+    components of $A^t$, scaled by the top $k/\eps + k$ singular values of
+    $A^t$ (that is, the coreset $\Sigma^t_m (V^t)^\top$ with $m = k + k/\eps$),
+    together with $c^t$.
+  \State The coordinator stacks the received matrices into $B$ and returns
+    $c^B + \sum_t c^t$ and the top $k + k/\eps$ principal components of $B$,
+    scaled by its top $k + k/\eps$ singular values (the coreset
+    $(\Sigma_B)_m V_B^\top$ for $A$ of \cref{L05:sec:unions}).
+\end{algorithmic}
+\end{algorithm}
+
+\added{Every server then outputs the span $W$ of the top $k$ principal
+components of $B$, which it can read off from $(\Sigma_B)_m V_B^\top$ since
+$m \ge k$. Let $P$ be the projection onto $W$. The projection $I_d - P$ onto
+the orthogonal complement of $W$ minimizes $\norm{(\Sigma_B)_m V_B^\top
+Y}_F^2$, so the chain \eqref{L05:eq:cons1}--\eqref{L05:eq:cons4} for the
+merged coreset gives $\norm{A - AP}_F^2 \le (1 + O(\eps)) \norm{A -
+A_k}_F^2$.}
+
+However, this protocol has several problems:
+\begin{enumerate}
+  \item it uses $sdk/\eps$ real numbers of communication;
+  \item the bit complexity can be large;
+  \item it needs the running time of SVDs;
+  \item it does not work in the arbitrary partition model.
+\end{enumerate}
+This is an SVD-based protocol. Maybe our random matrix techniques can
+improve communication just as they improved computation? The next protocol,
+\cite{kannan2014principal}, handles some of these problems \added{(problems 2, 3 and 4)}.
+
+\subsection{The \texorpdfstring{\cite{kannan2014principal}}{[KVW14]} arbitrary partition protocol}
+\label{L05:sec:kvw}
+
+Now consider the arbitrary partition model, $A = A^1 + \cdots + A^s$. The
+\cite{kannan2014principal} protocol is inspired by the sketching algorithms for low rank
+approximation discussed earlier in the course (\cref{chap:L03,chap:L04}). Let
+$S \in \R^{(k/\eps) \times n}$ be one of the random matrices discussed
+earlier, such as a Gaussian sketch or a CountSketch. The matrix $S$ can be
+generated pseudorandomly from a small seed, and the coordinator sends this
+seed to all servers. Server $t$ computes $SA^t$ and sends it to the
+coordinator, and the coordinator sends $\sum_{t=1}^s SA^t = SA$ back to all
+servers. In this way every server knows the same $S$ and the same $SA$, at a
+relatively small communication cost.
+
+There is a good $k$-dimensional subspace inside the row span of $SA$; if we
+knew it, the $t$-th server could output the projection of $A^t$ onto it.
+However, this approach has problems:
+\begin{itemize}
+  \item We cannot output the projection of $A^t$ onto the row span of $SA$,
+    since the rank of $SA$ is larger than $k$.
+  \item The servers could communicate this projection to the coordinator, who
+    could then find a $k$-dimensional subspace, but the communication depends
+    on $n$. (Writing $SA = U \Sigma V^\top$, we would need the SVD of $A
+    (SA)^\dagger U \Sigma$, and each $A^t (SA)^\dagger U \Sigma$ has $n$
+    rows.) We do not want this, since $n$ can be large.
+\end{itemize}
+
+To fix this, instead of projecting $A$ onto the row span of $SA$, we solve
+\begin{equation}
+\label{L05:eq:kvw-problem}
+  \min_{\text{rank-}k\ X} \norm{A (SA)^\top X SA - A}_F^2,
+\end{equation}
+over $X \in \R^{(k/\eps) \times (k/\eps)}$. This works because, from the
+low rank approximation algorithms discussed earlier, we know that
+\[
+  \min_{\text{rank-}k\ X} \norm{X SA - A}_F^2 \le (1 + \eps) \norm{A - A_k}_F^2
+\]
+\added{(here the minimum is over $X \in \R^{n \times (k/\eps)}$)}.
+Therefore there is a good rank-$k$ subspace inside the row span of $SA$.
+Let $Z \in \R^{k \times (k/\eps)}$ be a rank-$k$ matrix such that the rows of
+$ZSA$ are orthonormal and form a basis of the best $k$-dimensional subspace
+inside the row span of $SA$. Then
+\[
+  \norm{A (ZSA)^\top ZSA - A}_F^2
+  = \norm{A (SA)^\top Z^\top Z SA - A}_F^2
+  \le (1 + \eps) \norm{A - A_k}_F^2.
+\]
+\added{The inequality holds because $A (ZSA)^\top ZSA$ projects the rows of
+$A$ onto the best $k$-dimensional subspace inside the row span of $SA$. For
+every rank-$k$ matrix $X$, the rows of $XSA$ lie in some subspace of
+dimension at most $k$ inside the row span of $SA$, so the left side is at
+most $\min_{\text{rank-}k\ X} \norm{XSA - A}_F^2$.} Since $Z^\top Z$ has rank $k$,
+the minimum in \eqref{L05:eq:kvw-problem} is at most $(1 + \eps) \norm{A -
+A_k}_F^2$.
+
+To solve \eqref{L05:eq:kvw-problem}, let $T_1$ and $T_2$ be affine
+embeddings, acting on the left and on the right, respectively, and solve
+\begin{equation}
+\label{L05:eq:kvw-small}
+  \min_{\text{rank-}k\ X}
+  \norm{T_1 A (SA)^\top X SA T_2 - T_1 A T_2}_F^2.
+\end{equation}
+This optimization problem is small and has a closed form solution. Here the
+number of rows of $T_1$ needs to be
+\[
+  \poly\bigl(\rank(A(SA)^\top)/\eps\bigr) = \poly(k/\eps),
+\]
+and the number of columns of $T_2$ needs to be $\poly(\rank(SA)/\eps) =
+\poly(k/\eps)$, so the computation is fast.
+This gives the protocol in \cref{L05:alg:kvw}.
+
+\begin{algorithm}[htbp]
+\caption{The \cite{kannan2014principal} protocol (arbitrary partition model)}
+\label{L05:alg:kvw}
+\begin{algorithmic}[1]
+  \State Each server $t$ sends $SA^t$ to the coordinator ($s \cdot kd/\eps$
+    words of communication).
+  \State The coordinator sums them and sends $SA$ back to every server ($s
+    \cdot kd/\eps$ words).
+  \State Each server $t$ sends $T_1 A^t (SA)^\top$, $SA^t T_2$ and $T_1 A^t
+    T_2$ to the coordinator ($s \cdot \poly(k/\eps)$ words).
+  \State The coordinator sums them to get $T_1 A (SA)^\top$, $SA T_2$ and $T_1
+    A T_2$, and sends them back to all servers ($s \cdot \poly(k/\eps)$ words).
+  \State Each server solves \eqref{L05:eq:kvw-small} and outputs the row space
+    of $(SA)^\top X SA$, which has dimension at most $k$ since $X$ has rank $k$.
+\end{algorithmic}
+\end{algorithm}
+
+\added{We can think of the protocol as having two phases
+(\cref{L05:fig:kvw-phases}). In Phase~1 (steps 1--2), the servers learn the
+row space of $SA$, which contains a $k$-dimensional subspace of cost at most
+$(1 + \eps) \norm{A - A_k}_F$. In Phase~2 (steps 3--5), they find an
+approximately optimal subspace $W$ inside the row space of $SA$, of cost at
+most $(1 + \eps)^2 \norm{A - A_k}_F$. In total, \cite{kannan2014principal} uses
+$O(skd/\eps) + s \cdot \poly(k/\eps)$ words of communication.}
+
+\begin{figure}[htbp]
+  \centering
+  \added{%
+  \begin{tikzpicture}[scale=0.8,
+      pt/.style={circle, draw, fill=gray!70, inner sep=2pt}]
+    \begin{scope}
+      \fill[gray!20] (0,0) rectangle (5,1.6);
+      \draw (0,0) rectangle (5,1.6);
+      \node[anchor=west] at (0.1,0.8) {$SA$};
+      \draw[line width=2.2pt] (0,0) -- (4.5,1.4);
+      \foreach \x/\y in {1.3/3.4, 2.3/3.0, 3.8/3.3} {
+        \node[pt] at (\x,\y) {};
+        \draw[-{Latex}] (\x,\y-0.15) -- (\x,{0.311*\x});
+      }
+      \node[align=center, font=\small] at (2.5,-0.7)
+        {Phase 1: cost $\le (1+\eps)\norm{A - A_k}_F$};
+      \node[align=left, font=\small, anchor=west] at (4.6,2.1)
+        {optimal $k$-dimensional\\ subspace in $SA$};
+    \end{scope}
+    \begin{scope}[xshift=8.6cm]
+      \fill[gray!20] (0,0) rectangle (5,1.6);
+      \draw (0,0) rectangle (5,1.6);
+      \node[anchor=west] at (0.1,0.8) {$SA$};
+      \draw[line width=2.2pt] (0,0) -- (4.5,1.4);
+      \draw[line width=2.2pt, gray] (0,0) -- (5,1.0);
+      \foreach \x/\y in {1.3/3.4, 2.3/3.0, 3.8/3.3} {
+        \node[pt] at (\x,\y) {};
+        \draw[-{Latex}] (\x,\y-0.15) -- (\x,{0.311*\x});
+      }
+      \node[align=center, font=\small] at (2.5,-0.7)
+        {Phase 2: cost $\le (1+\eps)^2\norm{A - A_k}_F$};
+      \node[align=left, font=\small, anchor=west] at (5.1,0.9)
+        {approximate\\ subspace $W$};
+    \end{scope}
+  \end{tikzpicture}}
+  \caption[The two phases of the {\cite{kannan2014principal}} protocol]{\added{The two phases of
+    the \cite{kannan2014principal} protocol. The dots are rows of $A$; the black segment is the
+    optimal $k$-dimensional subspace inside the row space of $SA$, and the gray
+    segment is the approximately optimal subspace $W$ found in Phase~2.}}
+  \label{L05:fig:kvw-phases}
+\end{figure}
+
+\subsection{The \texorpdfstring{\cite{boutsidis2016optimal}}{[BWZ16]} protocol}
+\label{L05:sec:bwz}
+
+The main problem with \cite{kannan2014principal} is that its communication is $O(skd/\eps) +
+\poly(sk/\eps)$, while we want $O(skd) + \poly(sk/\eps)$ communication, since
+$d$ can be quite large in many scenarios. The idea used to obtain this is
+\emph{projection-cost preserving sketches} \cite{cohen2014dimensionality}.
+
+\begin{definition}[Projection-cost preserving sketch]
+\label{L05:def:pcp}
+Let $A$ be an $n \times d$ matrix. A matrix $S \in \R^{(k/\eps^2) \times n}$
+is a \emph{projection-cost preserving sketch} (PCP sketch) for $A$ if there
+is a scalar $c \ge 0$ such that for all $k$-dimensional projection matrices
+$P \in \R^{d \times d}$,
+\[
+  \norm{SA(I - P)}_F^2 + c = (1 \pm \eps) \norm{A(I - P)}_F^2.
+\]
+\end{definition}
+
+Let $S$ be a $(k/\eps^2) \times n$ PCP sketch for $A$, and let $T$ be a $d
+\times (k/\eps^2)$ PCP sketch \added{acting on the right (that is, $T^\top$
+is a PCP sketch for $(SA)^\top$)}. The protocol is \cref{L05:alg:bwz}.
+
+\begin{algorithm}[htbp]
+\caption{The \cite{boutsidis2016optimal} protocol (arbitrary partition model)}
+\label{L05:alg:bwz}
+\begin{algorithmic}[1]
+  \State Every server sends $SA^t T$ to the coordinator.
+  \State The coordinator sends $SAT = \sum_t SA^t T$ back to all servers.
+  \State Every server computes the $(k/\eps^2) \times k$ matrix $U$ of the
+    top $k$ left singular vectors of $SAT$.
+  \State Every server sends $U^\top SA^t$ to the coordinator.
+  \State The coordinator returns the space $U^\top SA = \sum_t U^\top SA^t$
+    (its row span) as the output.
+\end{algorithmic}
+\end{algorithm}
+
+We select $U$ as the top $k$ left singular vectors of $SAT$\added{, which
+intuitively look like the top $k$ left singular vectors of $SA$}, so $U^\top
+SA$ looks like the top $k$ right singular
+vectors of $SA$, scaled by the corresponding singular values. The top $k$
+right singular vectors of $SA$ work because $S$ is a projection-cost
+preserving sketch.
+
+In the protocol, $SA^t T$ and $SAT$ are $(k/\eps^2) \times (k/\eps^2)$
+matrices, and $U^\top SA^t$ and $U^\top SA$ are $k \times d$ matrices. These
+are all the matrices communicated, so the communication is $O(sdk) + s \cdot
+\poly(k/\eps)$ words, which is $O(sdk) + \poly(sk/\eps)$. We continue the
+discussion of this protocol, and prove its correctness, in
+\cref{chap:L06}.

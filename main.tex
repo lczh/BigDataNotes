@@ -1,0 +1,54 @@
+% Algorithms for Big Data notes (CMU 15-859, Fall 2020). Build: latexmk -pdf main.tex
+\documentclass[11pt]{article}
+\usepackage{preamble}
+
+\hypersetup{
+  pdftitle={Algorithms for Big Data Notes},
+  pdfauthor={Lichen Zhang}
+}
+
+\setcounter{tocdepth}{2}
+
+\begin{document}
+
+\hypersetup{pageanchor=false}
+\title{Algorithms for Big Data Notes}
+\author{Instructor: David P.~Woodruff\\
+Notes compiled by: Lichen Zhang\\
+Carnegie Mellon University\\
+15-859 Algorithms for Big Data}
+\date{Fall 2020}
+\maketitle
+\hypersetup{pageanchor=true}
+
+\pdfbookmark[0]{Contents}{toc}
+\tableofcontents
+
+\clearpage
+\input{chapters/L01-least-squares-subspace-embeddings}
+\clearpage
+\input{chapters/L02-srht-approximate-matrix-product}
+\clearpage
+\input{chapters/L03-countsketch-affine-embeddings-lra}
+\clearpage
+\input{chapters/L04-lra-high-precision-regression}
+\clearpage
+\input{chapters/L05-distributed-lra-coresets}
+\clearpage
+\input{chapters/L06-distributed-protocols-l1-regression}
+\clearpage
+\input{chapters/L07-l1-sketching-data-streams}
+\clearpage
+\input{chapters/L08-norm-estimation-streams}
+\clearpage
+\input{chapters/L09-heavy-hitters}
+\clearpage
+\input{chapters/L10-l0-estimation-information-theory}
+\clearpage
+\input{chapters/L11-lower-bounds-compressed-sensing}
+
+\clearpage\phantomsection\addcontentsline{toc}{section}{References}
+\bibliographystyle{alpha}
+\bibliography{refs}
+
+\end{document}

@@ -1,0 +1,677 @@
+\section{Estimating Norms in a Data Stream}
+\label{chap:L08}
+\chaptersource{Lecture~8, October 29, 2020, by David P.~Woodruff.
+Compiled from the scribe notes of Lichen Zhang (first half) and Michael
+Zhang (second half), and from the lecture slides.}
+
+\subsection{The streaming model and norm estimation}
+\label{L08:sec:intro}
+
+We work in the turnstile streaming model introduced in \cref{chap:L07}. There
+is an underlying vector $x \in \Z^n$, initialized to $0^n$; the $j$-th update
+$(i_j, \Delta_j)$ of a long stream performs $x_{i_j} \gets x_{i_j} +
+\Delta_j$, with $\Delta_j \in \{-M, \ldots, M\}$ and $M \le \poly(n)$; and
+throughout the stream $x \in \{-M, \ldots, M\}^n$, so each entry of $x$ can
+be stored with $O(\log n)$ bits. We want to output an approximation to a
+function $f(x)$ with high probability over our coin tosses (so the algorithm
+may be randomized), using as little space, in bits, as possible. The data
+stream model has a large number of real-life applications. Today we focus on
+one specific problem.
+
+Suppose we want to estimate the $p$-norm of $x$, $\norm{x}_p = \big(\sum_{i=1}^n
+\abs{x_i}^p\big)^{1/p}$, or equivalently $\norm{x}_p^p = \sum_{i=1}^n
+\abs{x_i}^p$. Our goal is to find an estimate $Z$ such that
+\begin{equation}
+  \label{L08:eq:goal}
+  (1 - \eps) \norm{x}_p^p \le Z \le (1 + \eps) \norm{x}_p^p
+\end{equation}
+with probability at least $9/10$. Some remarks on specific values of $p$ and
+their applications:
+\begin{itemize}
+  \item $p = 1$ corresponds to the total variation distance between
+    distributions. For simplicity, consider two discrete probability
+    distributions $\mu = (\mu_1, \ldots, \mu_n)$ and $\nu = (\nu_1, \ldots,
+    \nu_n)$; the total variation distance between $\mu$ and $\nu$ is
+    \[
+      d_{\mathrm{tv}}(\mu, \nu) = \frac{1}{2} \norm{\mu - \nu}_1 .
+    \]
+  \item $p = 2$ is the familiar Euclidean norm\added{, useful for geometric
+    and linear algebraic problems}.
+  \item $p = \infty$\added{, the value of the maximum entry,} is useful for
+    anomaly detection.
+\end{itemize}
+
+\subsection{Estimating the Euclidean norm}
+\label{L08:sec:l2}
+
+The goal is to find $Z$ such that
+\[
+  (1 - \eps) \norm{x}_2^2 \le Z \le (1 + \eps) \norm{x}_2^2 .
+\]
+We can simply use a CountSketch matrix $S \in \R^{m \times n}$ with $m =
+O(1/\eps^2)$ rows. It satisfies the JL moment property (\cref{chap:L03}), so
+if we set $Z = \norm{Sx}_2^2$, the above holds with constant probability
+\added{(at least $9/10$)}. The algorithm is \cref{L08:alg:l2}.
+
+\begin{algorithm}[htbp]
+  \caption{Estimating $\norm{x}_2^2$ in a stream}
+  \label{L08:alg:l2}
+  \begin{algorithmic}[1]
+    \State Sample a CountSketch matrix $S \in \R^{m \times n}$ with $m =
+      O(1/\eps^2)$.
+    \State Initially $x = 0^n$, so $Sx = 0$.
+    \For{each update $(i_j, \Delta_j)$}
+      \State $Sx \gets Sx + \Delta_j S_{*,i_j}$, where $S_{*,i_j}$ is the
+        column of $S$ for the updated coordinate $i_j$.
+    \EndFor
+    \State \Return $Z = \norm{Sx}_2^2$.
+  \end{algorithmic}
+\end{algorithm}
+
+How do we store $S$? Recall that $S$ is determined by two hash functions,
+$h \colon [n] \to [m]$ and $\sigma \colon [n] \to \{-1, 1\}$, where $h$ needs
+to be pairwise independent and $\sigma$ needs to be $4$-wise independent, so
+$O(\log n)$ bits suffice to store $S$. \added{Each of the $m$ entries of $Sx$
+takes $O(\log n)$ bits.} Thus, the total space is
+$O(\frac{1}{\eps^2} \log n)$ bits.
+
+\subsection{Estimating the \texorpdfstring{$\ell_1$}{l1} norm}
+\label{L08:sec:l1}
+
+Once again, we want $Z$ such that
+\[
+  (1 - \eps) \norm{x}_1 \le Z \le (1 + \eps) \norm{x}_1 .
+\]
+A natural thing to try is a random Cauchy matrix $S$. \cite{kane2010exact} show that one
+can store such an $S$ using $O(\frac{1}{\eps} \log n)$ bits, and the update
+rule is exactly the same as in the $\ell_2$ case. Using $\frac{1}{\eps^2}$
+rows, we arrive at a space complexity of $O(\frac{1}{\eps^2} \log n)$ bits.
+However, recall that a Cauchy random variable has undefined expectation and
+infinite variance, so it has no concentration, and $\norm{Sx}_1$ need not be
+a good approximation of $\norm{x}_1$. In fact, the $\ell_1$ sketching theorem
+(\cref{chap:L07}), applied with $d = 1$, only gives a constant-factor
+approximation, not the $1 \pm \eps$ we want. We use a different strategy.
+
+Recall that the probability density function of a standard Cauchy random
+variable $C$ is
+\[
+  f(u) = \frac{1}{\pi (1 + u^2)} .
+\]
+If we only consider $\abs{C}$, the half-Cauchy, its density becomes
+\[
+  f(u) = \frac{2}{\pi (1 + u^2)} , \qquad u \ge 0 ,
+\]
+and its cumulative distribution function is
+\[
+  F(z) = \int_0^z f(u) \, du = \frac{2}{\pi} \arctan(z) .
+\]
+The idea is to consider the \emph{median} of the random variable $\abs{C}$,
+the value at which its cumulative distribution function equals $1/2$. If
+$F(z) = \frac{1}{2}$, then $\arctan(z) = \frac{\pi}{4}$, and applying $\tan$
+to both sides gives $z = \tan(\frac{\pi}{4}) = 1$. So $F(1) = 1/2$, and the
+median of $\abs{C}$ is $1$.
+
+We prove the following key lemma.
+
+\begin{lemma}
+\label{L08:lem:median}
+Let $\mathcal{F}$ be a distribution \added{with continuous cumulative
+distribution function $F$, let $0 < \eps \le 1/4$ and $0 < \delta \le 1/2$,}
+and let $m = \added{O\big(\frac{\log(1/\delta)}{\eps^2}\big)}$ \added{with a
+large enough constant}. If we take $m$ independent samples $X_1, X_2, \ldots, X_m$ from $\mathcal{F}$ and
+let $X = \median\{X_1, X_2, \ldots, X_m\}$, then with probability at least
+$1 - \delta$,
+\[
+  F(X) \in [1/2 - \eps, 1/2 + \eps] .
+\]
+\end{lemma}
+
+\begin{proof}
+Consider the indicator random variable $Z_i$, where $Z_i = 1$ if the sample
+$X_i$ has the property $F(X_i) \le 1/2 - \eps$. \added{Since $F$ is
+continuous, $F(X_i)$ is uniformly distributed on $[0, 1]$}, so $\Pr[Z_i = 1]
+= \frac{1}{2} - \eps$. Let $Z = \sum_{i=1}^m Z_i$; then
+\[
+  \E[Z] = \E\Big[\sum_{i=1}^m Z_i\Big] = \sum_{i=1}^m \Pr[Z_i = 1] =
+  \frac{m}{2} - m \eps .
+\]
+Observe that if $F(X) \in [0, 1/2 - \eps]$ for the median $X$, then at least
+half of the $Z_i$ are $1$, so $Z \ge m/2$, that is, $Z - \E[Z] \ge m \eps$.
+By the Chernoff bound,
+\[
+  \Pr[Z - \E[Z] \ge m \eps] \le \exp\Big(\frac{-\eps^2 \E[Z]}{3}\Big) .
+\]
+\added{Here we use the multiplicative form $\Pr[Z \ge (1 + \eta)\E[Z]] \le
+\exp(-\eta^2 \E[Z]/3)$, valid for $0 < \eta \le 1$, with $\eta = m\eps /
+\E[Z] = \frac{2\eps}{1 - 2\eps}$. Since $\eps \le 1/4$, this $\eta$ lies in
+$[\eps, 1]$, so $\eta^2 \ge \eps^2$.}
+Recall $m = O(\frac{\log(1/\delta)}{\eps^2})$, so
+\[
+  \E[Z] = \frac{m}{2} - m \eps = \Theta(m) = \frac{c \log(1/\delta)}{\eps^2}
+\]
+for a constant $c$ that is as large as we like, and the Chernoff bound gives
+probability at most $\delta/2$ that $F(X) \in [0, 1/2 - \eps]$.
+\added{The same argument, with $Z_i = 1$ when $F(X_i) \ge 1/2 + \eps$, shows
+that the probability that $F(X) \in [1/2 + \eps, 1]$ is at most $\delta/2$.} So with
+probability at least $1 - \delta$, $F(X) \notin [0, 1/2 - \eps) \cup (1/2 +
+\eps, 1]$, which is equivalent to $F(X) \in [1/2 - \eps, 1/2 + \eps]$.
+\end{proof}
+
+Now we know that the median of independent samples has its cumulative
+distribution function value close to that of the true median. Is the
+empirical median itself close to the true median? To answer this question,
+consider the inverse of the cumulative distribution function of $\abs{C}$:
+\[
+  F^{-1}(u) = \tan\Big(\frac{\pi u}{2}\Big), \qquad u \in [0, 1) .
+\]
+By \cref{L08:lem:median}, $F(X)$ lies between $\frac{1}{2} - \eps$ and
+$\frac{1}{2} + \eps$, so $X = F^{-1}(F(X))$ lies between the following two
+endpoints:
+\begin{align*}
+  F^{-1}\Big(\frac{1}{2} - \eps\Big)
+    &= \tan\Big(\frac{\pi}{4} - \frac{\eps \pi}{2}\Big)
+     \ge 1 - \pi \eps \ge 1 - 4 \eps , \\
+  F^{-1}\Big(\frac{1}{2} + \eps\Big)
+    &= \tan\Big(\frac{\pi}{4} + \frac{\eps \pi}{2}\Big)
+     \le 1 + 4 \eps \qquad (0 < \eps \le 1/10) .
+\end{align*}
+The first bound comes from the first-order Taylor expansion of $g(\eps) =
+\tan(\frac{\pi}{4} - \frac{\eps \pi}{2})$ around $\eps = 0$, which is $1 -
+\pi\eps$. \added{This is a valid lower bound, since $\tan$ is convex on $[0,
+\pi/2)$ and so lies above its tangent lines. For the same reason, $1 +
+\pi\eps$ is \emph{not} an upper bound for $\tan(\frac{\pi}{4} +
+\frac{\eps\pi}{2})$, so the second bound needs $\eps$ small. The function $1 +
+4\eps - \tan(\frac{\pi}{4} + \frac{\eps\pi}{2})$ is $0$ at $\eps = 0$. It
+increases while $\sec^2(\frac{\pi}{4} + \frac{\eps\pi}{2}) \le 8/\pi$ and
+decreases afterward, and at $\eps = 1/10$ it equals $1.4 - \tan(0.3\pi) >
+0.02$. So it is nonnegative on $[0, 1/10]$.}
+
+Thus, for $\eps \le 1/10$, the empirical median satisfies $X \in [1 - 4\eps,
+1 + 4\eps]$. We remark that if the distribution is very flat near its median,
+then sampling cannot give such a good approximation to the median. The
+algorithm, \cref{L08:alg:l1}, builds on this property of the median of the
+half-Cauchy.
+
+\begin{algorithm}[htbp]
+  \caption{Estimating $\norm{x}_1$ in a stream}
+  \label{L08:alg:l1}
+  \begin{algorithmic}[1]
+    \State Draw a matrix $S \in \R^{m \times n}$ with independent standard
+      Cauchy entries, $m = O(1/\eps^2)$.
+    \State Initially $x = 0^n$, so $Sx = 0$.
+    \For{each update $(i_j, \Delta_j)$}
+      \State $Sx \gets Sx + \Delta_j S_{*,i_j}$.
+    \EndFor
+    \State \Return $Z = \median\{\abs{(Sx)_1}, \ldots, \abs{(Sx)_m}\}$.
+  \end{algorithmic}
+\end{algorithm}
+
+Why does this work? The entries of $Sx$ are $(Sx)_i = \inner{S_{i,*}}{x}$,
+where $S_{1,*}, \ldots, S_{m,*}$ are the rows of $S$. By the $1$-stability
+of the Cauchy distribution (\cref{chap:L07}) and the independence of the
+rows, we can write
+\[
+  \begin{bmatrix}
+    \abs{(Sx)_1} \\ \abs{(Sx)_2} \\ \vdots \\ \abs{(Sx)_m}
+  \end{bmatrix}
+  \sim
+  \begin{bmatrix}
+    \norm{x}_1 \abs{C_1} \\ \norm{x}_1 \abs{C_2} \\ \vdots \\
+    \norm{x}_1 \abs{C_m}
+  \end{bmatrix},
+\]
+where $\abs{C_1}, \abs{C_2}, \ldots, \abs{C_m}$ are i.i.d.\ half-Cauchy random
+variables. By \cref{L08:lem:median} \added{(with $\delta = 1/10$)} and the
+computation above, the median of these $m$ half-Cauchy random variables is a
+$(1 \pm 4\eps)$-approximation to the true median, which is $1$, so
+\added{with probability at least $9/10$} the output $Z$ satisfies
+\[
+  (1 - 4\eps) \norm{x}_1 \le Z \le (1 + 4\eps) \norm{x}_1 .
+\]
+\added{Replacing $\eps$ by $\eps/4$ gives the goal.}
+
+\subsection{Estimating \texorpdfstring{$\ell_p$}{lp} norms for \texorpdfstring{$0 < p < 2$}{0 < p < 2}}
+\label{L08:sec:p-stable}
+
+We can even achieve $O(\frac{1}{\eps^2} \log n)$ bits of space for $p$-norm
+estimation for any $0 < p < 2$. It uses the fact that $p$-stable
+distributions exist for $0 < p < 2$: there is a
+distribution $\mathcal{D}_p$ such that if $W_1, \ldots, W_n \sim
+\mathcal{D}_p$ are i.i.d., then for every $a \in \R^n$,
+\[
+  a_1 W_1 + a_2 W_2 + \cdots + a_n W_n \sim \norm{a}_p W ,
+\]
+where $W \sim \mathcal{D}_p$. \added{Recall that the Cauchy distribution is
+$1$-stable, and the Gaussian distribution is $2$-stable.} There is no closed-form
+expression for the probability density function of a $p$-stable distribution;
+instead, we can generate samples relatively easily.
+
+\begin{theorem}
+\label{L08:thm:p-stable-sampling}
+If we pick $\theta \in [-\frac{\pi}{2}, \frac{\pi}{2}]$ and $r \in [0, 1]$
+uniformly at random, then
+\[
+  \frac{\sin(p\theta)}{\cos^{1/p}(\theta)}
+  \left(\frac{\cos(\theta(1 - p))}{\ln \frac{1}{r}}\right)^{\frac{1-p}{p}}
+\]
+is a sample from a $p$-stable distribution.
+\end{theorem}
+
+We remark that if $p < 1$, then $\big(\sum_{i=1}^n \abs{x_i}^p\big)^{1/p}$ is
+not even a norm, since it does not satisfy the triangle inequality. Also,
+although \cref{L08:thm:p-stable-sampling} requires uniform randomness, it is
+possible to discretize it and store a sketching matrix of samples from the
+$p$-stable distribution using limited independence.
+
+\added{The proof is similar to the $1$-norm estimation. We draw $S \in \R^{m
+\times n}$ with i.i.d.\ entries from $\mathcal{D}_p$ and $m = O(1/\eps^2)$,
+maintain $Sx$, and output $\median_i \abs{(Sx)_i} / \median(\abs{W})$ for
+$W \sim \mathcal{D}_p$. By $p$-stability, each $\abs{(Sx)_i}$ is distributed
+as $\norm{x}_p \abs{W}$, so \cref{L08:lem:median} applies to the
+distribution of $\abs{W}$ as it did to the half-Cauchy. Since the density of
+$\abs{W}$ is positive at its median, the same argument with the inverse
+cumulative distribution function shows that the output is within a factor
+$1 \pm O(\eps)$ of $\norm{x}_p$, with a constant that depends on $p$. Raising
+to the power $p < 2$ and rescaling $\eps$ gives \eqref{L08:eq:goal}.}
+
+\subsection{Estimating \texorpdfstring{$\ell_p$}{lp} norms for \texorpdfstring{$p > 2$}{p > 2}}
+\label{L08:sec:p-large}
+
+Unfortunately, for $p > 2$ there is no $p$-stable distribution. Even more, we
+will see later that $\Omega(n^{1-2/p})$ bits of space are required to
+approximate the $p$-norm, for $p > 2$, up to a constant factor with constant
+probability. It is possible to achieve $\widetilde{O}(n^{1-2/p})$ (in fact
+$O(n^{1-2/p} \log^2 n)$) bits of space using exponential random variables,
+and we will focus on a constant approximation parameter $\eps$.
+
+The sketching matrix is $PD$, where $P \in \R^{m \times n}$ is a CountSketch
+matrix (here $P$ is a CountSketch, not a projection), and $D$ is the diagonal
+matrix
+\[
+  D = \begin{bmatrix}
+    1/E_1^{1/p} & & & \\
+    & 1/E_2^{1/p} & & \\
+    & & \ddots & \\
+    & & & 1/E_n^{1/p}
+  \end{bmatrix},
+\]
+that is, each diagonal entry is the reciprocal of an independent standard
+exponential random variable, raised to the power $1/p$.
+
+We first introduce, or refresh the reader's memory of, exponential random
+variables.
+
+\begin{definition}
+\label{L08:def:exponential}
+An \emph{exponential random variable} has a parameter $\lambda > 0$; we write
+$X \sim \mathrm{Exp}(\lambda)$. Its probability density function is
+\[
+  f(u) = \begin{cases}
+    \lambda e^{-\lambda u} & \text{if } u \ge 0, \\
+    0 & \text{otherwise},
+  \end{cases}
+\]
+and its cumulative distribution function is
+\[
+  F(u) = \begin{cases}
+    1 - e^{-\lambda u} & \text{if } u \ge 0, \\
+    0 & \text{otherwise}.
+  \end{cases}
+\]
+It is \emph{standard} if $\lambda = 1$.
+\end{definition}
+
+A nice property of exponential random variables: if $E \sim
+\mathrm{Exp}(\lambda)$ and $t > 0$, then $t \cdot E \sim
+\mathrm{Exp}(\lambda/t)$, since for $u \ge 0$
+\[
+  \Pr[t \cdot E \le u] = \Pr\Big[E \le \frac{u}{t}\Big] = 1 -
+  e^{-\frac{\lambda}{t} u} .
+\]
+
+How do exponential random variables give some form of ``stability''?
+
+\begin{lemma}[Stability of exponential random variables]
+\label{L08:lem:exp-stability}
+Let $E_1, \ldots, E_n$ be independent standard exponential random variables,
+let $x \in \R^n$ \added{have nonzero entries}, and let
+\[
+  q = \min\Big(\frac{E_1}{\abs{x_1}^p}, \ldots,
+  \frac{E_n}{\abs{x_n}^p}\Big) .
+\]
+Then $q \sim \mathrm{Exp}(\norm{x}_p^p)$; equivalently, $q \sim
+E/\norm{x}_p^p$ for a standard exponential random variable $E$.
+\end{lemma}
+
+\begin{proof}
+Consider the cumulative distribution function of $q$: for $u \ge 0$,
+\begin{align*}
+  \Pr[q > u]
+  &= \Pr\Big[\forall i,\ \frac{E_i}{\abs{x_i}^p} > u\Big] \\
+  &= \prod_{i=1}^n \Pr\Big[\frac{E_i}{\abs{x_i}^p} > u\Big]
+    && \text{since the $E_i$ are independent} \\
+  &= \prod_{i=1}^n e^{-u \abs{x_i}^p}
+    && \text{since $\frac{E_i}{\abs{x_i}^p} \sim
+       \mathrm{Exp}(\abs{x_i}^p)$} \\
+  &= e^{-u \sum_{i=1}^n \abs{x_i}^p} \\
+  &= e^{-u \norm{x}_p^p} .
+\end{align*}
+Thus $q \sim \mathrm{Exp}(\norm{x}_p^p)$, and by the scaling property, $q
+\sim \frac{E}{\norm{x}_p^p}$ for $E \sim \mathrm{Exp}(1)$.
+\end{proof}
+
+\added{Coordinates with $x_i = 0$ contribute $0$ to both $Dx$ and
+$\norm{x}_p$, so we may drop them and apply the lemma to the remaining
+ones.} Next, we relate $\norm{Dx}_\infty$ to $\norm{x}_p$. Since $(Dx)_i =
+x_i / E_i^{1/p}$, we have $\abs{(Dx)_i}^p = \abs{x_i}^p / E_i$, and so
+\begin{equation}
+  \label{L08:eq:Dx-max}
+  \norm{Dx}_\infty^p = \max_i \frac{\abs{x_i}^p}{E_i}
+  = \frac{1}{\min_i \frac{E_i}{\abs{x_i}^p}}
+  \sim \frac{1}{E \cdot \frac{1}{\norm{x}_p^p}}
+  = \frac{\norm{x}_p^p}{E} .
+\end{equation}
+A standard exponential random variable falls in a fairly small range with
+good probability:
+\[
+  \Pr\Big[E \in \Big[\frac{1}{10}, 10\Big]\Big] = (1 - e^{-10}) - (1 -
+  e^{-\frac{1}{10}}) = e^{-\frac{1}{10}} - e^{-10} > \frac{4}{5} .
+\]
+Therefore, since $\norm{Dx}_\infty = \norm{x}_p / E^{1/p}$ in distribution,
+\begin{equation}
+  \label{L08:eq:Dx-range}
+  \norm{Dx}_\infty \in \Big[\frac{\norm{x}_p}{10^{1/p}}, 10^{1/p}
+  \norm{x}_p\Big] \quad \text{with probability at least } \frac{4}{5} ,
+\end{equation}
+so $\norm{Dx}_\infty$ is a good approximation of $\norm{x}_p$. The problem is
+that $D \in \R^{n \times n}$, so no dimensionality reduction has happened.
+
+So we apply a CountSketch matrix $P$ with $\widetilde{O}(n^{1-2/p})$ rows.
+The intuition for $P$ is the following: $P$ hashes the coordinates of $Dx$
+into buckets and takes a signed sum of the entries in each bucket, and we
+expect everything except the largest entry to cancel out, so that
+$\norm{PDx}_\infty \approx \norm{Dx}_\infty$. In the next section we use
+Bernstein's bound, together with a division of the entries into large and
+small ones, to prove this.
+
+\subsection{Analysis of the estimator for \texorpdfstring{$p > 2$}{p > 2}}
+\label{L08:sec:pd-analysis}
+
+Our goal is to show that, with good probability, $\norm{PDx}_\infty \approx
+\norm{Dx}_\infty$, where $\norm{Dx}_\infty$ satisfies \eqref{L08:eq:Dx-range}
+with probability at least $4/5$. (Lecture~9, \cref{chap:L09}, opens with a
+recap of this analysis.)
+
+\subsubsection{Notation and the goal}
+
+\begin{itemize}
+  \item Let $m$ be the number of rows of $P$. We can think of the rows as $m$
+    hash buckets for the entries of $Dx$.
+  \item Let $h \colon [n] \to [m]$ and $\sigma \colon [n] \to \{-1, 1\}$ be the
+    two hash functions that describe the CountSketch matrix $P$. For the
+    analysis we assume they are truly random, although they can be
+    derandomized.
+\end{itemize}
+
+To achieve $\norm{PDx}_\infty \approx \norm{Dx}_\infty$, we want:
+\begin{enumerate}[label=(\arabic*)]
+  \item in each bucket $i$ not containing the coordinate $j$ for which
+    $\abs{(Dx)_j} = \norm{Dx}_\infty$, we have $\abs{(PDx)_i} \le
+    \frac{\norm{x}_p}{100}$;
+  \item in the bucket $i$ containing the coordinate $j$ for which
+    $\abs{(Dx)_j} = \norm{Dx}_\infty$, we have
+    $\big|\abs{(PDx)_i} - \norm{Dx}_\infty\big| \le \frac{\norm{x}_p}{100}$.
+\end{enumerate}
+If these two properties hold, then the bucket containing the largest
+coordinate of $Dx$ gives a close estimate of $\norm{Dx}_\infty$, and all
+other buckets are not too large. This guarantees a good estimate
+$\norm{PDx}_\infty$.
+
+\subsubsection{Mean and variance of a bucket}
+
+Let $\mathbb{I}[\mathcal{A}] = 1$ if the event $\mathcal{A}$ occurs and
+$\mathbb{I}[\mathcal{A}] = 0$ otherwise. The value of the $i$-th bucket is
+\begin{equation}
+  \label{L08:eq:bucket}
+  (PDx)_i = \sum_{j=1}^n \mathbb{I}[h(j) = i] \, \sigma(j) (Dx)_j .
+\end{equation}
+
+\begin{claim}
+\label{L08:clm:mean}
+$\E[(PDx)_i] = 0$.
+\end{claim}
+
+\begin{proof}
+This follows from \eqref{L08:eq:bucket}, since $\E[\sigma(j)] = 0$ for all
+$j$.
+\end{proof}
+
+\begin{claim}
+\label{L08:clm:variance}
+$\E[(PDx)_i^2] = O(\frac{1}{m}) \norm{x}_2^2$, where the expectation is over
+both $P$ and $D$.
+\end{claim}
+
+\begin{proof}
+First fix $D$ and take the expectation over $P$:
+\begin{align}
+  \E_P[(PDx)_i^2]
+  &= \sum_{j, j'} \E\big[\mathbb{I}[h(j) = i] \, \mathbb{I}[h(j') = i] \,
+     \sigma(j) \sigma(j') (Dx)_j (Dx)_{j'}\big] \notag \\
+  &= \sum_{j, j'} \E\big[\mathbb{I}[h(j) = i] \, \mathbb{I}[h(j') = i] \,
+     \sigma(j) \sigma(j')\big] (Dx)_j (Dx)_{j'}
+     \label{L08:eq:var-pairs} \\
+  &= \sum_j \E\big[\mathbb{I}[h(j) = i]\big] (Dx)_j^2
+     \label{L08:eq:var-diag} \\
+  &= \frac{1}{m} \norm{Dx}_2^2 . \label{L08:eq:var-P}
+\end{align}
+From \eqref{L08:eq:var-pairs} to \eqref{L08:eq:var-diag} we case on whether
+$j = j'$. If $j \neq j'$, then $\sigma(j)$ and $\sigma(j')$ are independent
+with mean $0$, so the expectation is $0$. So only the terms with $j = j'$
+remain, which gives \eqref{L08:eq:var-diag}.
+
+Then, over $D$,
+\begin{equation}
+  \label{L08:eq:var-D}
+  \E_D[\norm{Dx}_2^2] = \sum_j x_j^2 \, \E[D_{j,j}^2] .
+\end{equation}
+Now we bound $\E[D_{j,j}^2]$. Recall that $D_{j,j} = 1/E_j^{1/p}$ with $E_j
+\sim \mathrm{Exp}(1)$, so $\E[D_{j,j}^2] = \E[E_j^{-2/p}] = \int_{t \ge 0}
+t^{-2/p} e^{-t} \, dt$, and
+\begin{align}
+  \E[D_{j,j}^2]
+  &= \int_{0 \le t \le 1} t^{-2/p} e^{-t} \, dt
+   + \int_{t > 1} t^{-2/p} e^{-t} \, dt \notag \\
+  &\le \int_{0 \le t \le 1} t^{-2/p} \, dt + \int_{t > 1} e^{-t} \, dt
+     \notag \\
+  &= \frac{1}{1 - \frac{2}{p}} \, t^{1 - 2/p} \Big|_0^1 - e^{-t}
+     \Big|_1^\infty \notag \\
+  &= O(1) , \label{L08:eq:var-Dii}
+\end{align}
+\added{where the $O(1)$ (namely $\frac{p}{p-2} + \frac{1}{e}$) uses that $p >
+2$ is a constant.} Combining \eqref{L08:eq:var-P}, \eqref{L08:eq:var-D} and
+\eqref{L08:eq:var-Dii} gives $\E[(PDx)_i^2] = O(\frac{1}{m}) \norm{x}_2^2$.
+\end{proof}
+
+\begin{claim}
+\label{L08:clm:holder}
+$\norm{x}_2^2 \le n^{1-2/p} \norm{x}_p^2$, and hence $\E[(PDx)_i^2] =
+O(\frac{1}{m}) n^{1-2/p} \norm{x}_p^2$.
+\end{claim}
+
+\begin{proof}
+Recall Hölder's inequality: $\inner{u}{v} \le \norm{u}_a \norm{v}_b$ whenever
+$a, b \ge 1$ and $\frac{1}{a} + \frac{1}{b} = 1$. Using it with $a =
+\frac{p}{2}$ and $b = \frac{p}{p-2}$, we get
+\begin{align*}
+  \norm{x}_2^2 = \sum_i x_i^2 \cdot 1
+  &\le \Big(\sum_i (x_i^2)^{p/2}\Big)^{2/p} \cdot \Big(\sum_i 1^b\Big)^{1/b}
+    \\
+  &= \Big(\sum_i \abs{x_i}^p\Big)^{2/p} \cdot n^{1 - 2/p} \\
+  &= \norm{x}_p^2 \, n^{1 - 2/p} .
+\end{align*}
+Plugging this into \cref{L08:clm:variance} gives the second statement.
+\end{proof}
+
+\subsubsection{Bernstein's bound and the choice of \texorpdfstring{$K$}{K}}
+
+Now that we have a bound on the variance of $(PDx)_i$, we use Bernstein's
+bound to show that $(PDx)_i$ is concentrated.
+
+\begin{fact}[Bernstein's bound]
+\label{L08:fact:bernstein}
+Suppose $R_1, R_2, \ldots, R_n$ are independent random variables with
+$\abs{R_j} \le K$ for all $j$, and $\Var[\sum_j R_j] = v^2$. There are
+constants $C, c > 0$ such that for all $t > 0$,
+\[
+  \Pr\Big[\Big|\sum_j R_j - \E\Big[\sum_j R_j\Big]\Big| > t\Big] \le C
+  \big(e^{-c t^2 / v^2} + e^{-c t / K}\big) .
+\]
+\end{fact}
+
+It is tempting to apply this bound directly to $(PDx)_i$, with $R_j =
+\mathbb{I}[h(j) = i] \, \sigma(j) (Dx)_j$. But first we need a good value for
+$K$. If we simply take $K$ to be the maximum entry of $Dx$, Bernstein's bound
+only shows that each $(PDx)_i$ is within the desired bound with constant
+probability, which is not enough for a union bound over all the entries of
+$PDx$. Indeed, bounding $K$ by the maximum entry defeats our purpose: if a
+bucket contains a large entry of $Dx$, we want the absolute value of that
+bucket to be large, not close to $0$. Therefore we proceed by a case analysis
+and apply Bernstein's bound only to the ``small'' entries.
+
+\subsubsection{The large elements}
+
+As above, let $R_j = \mathbb{I}[h(j) = i] \, \sigma(j) (Dx)_j$. We handle
+separately those $R_j$ with $\abs{R_j} > \frac{\alpha \norm{x}_p}{\log n}$,
+for a sufficiently small constant $\alpha > 0$. If $\abs{R_j} > \frac{\alpha
+\norm{x}_p}{\log n}$, then necessarily $\abs{(Dx)_j} \ge \frac{\alpha
+\norm{x}_p}{\log n}$. We call an index $j$ \emph{large} if $\abs{(Dx)_j} \ge
+\frac{\alpha \norm{x}_p}{\log n}$, and \emph{small} otherwise. How many
+indices are large?
+
+\begin{claim}
+\label{L08:clm:large}
+The expected number of large indices $j$ is $O(\log^p n)$. Hence, with
+constant probability, the number of large indices is $O(\log^p n)$.
+\end{claim}
+
+\begin{proof}
+Let $Y_j = 1$ if $j$ is large and $Y_j = 0$ otherwise. Then $\E[\sum_j Y_j] =
+\sum_j \Pr[j \text{ is large}]$, and since $\abs{(Dx)_j} = \abs{x_j} /
+E_j^{1/p}$,
+\begin{align}
+  \Pr[j \text{ is large}]
+  &= \Pr\Big[\frac{\abs{x_j}}{E_j^{1/p}} \ge \frac{\alpha \norm{x}_p}{\log n}
+     \Big] \notag \\
+  &= \Pr\Big[\frac{\abs{x_j}^p \log^p n}{\alpha^p \norm{x}_p^p} \ge E_j\Big]
+     \notag \\
+  &= 1 - e^{-\frac{\abs{x_j}^p \log^p n}{\alpha^p \norm{x}_p^p}}
+     \label{L08:eq:large-exact} \\
+  &\le \frac{\abs{x_j}^p \log^p n}{\alpha^p \norm{x}_p^p} ,
+     \label{L08:eq:large-bound}
+\end{align}
+where from \eqref{L08:eq:large-exact} to \eqref{L08:eq:large-bound} we used
+the inequality $e^{-u} \ge 1 - u$ for all $u$. Therefore
+\[
+  \E\Big[\sum_j Y_j\Big] \le \sum_j \frac{\abs{x_j}^p \log^p n}{\alpha^p
+  \norm{x}_p^p} = \frac{\log^p n}{\alpha^p} = O(\log^p n) .
+\]
+By Markov's inequality, with constant probability the number of large indices
+$j$ is $O(\log^p n)$\added{: with probability at least $19/20$ it is at most
+$20 \log^p n / \alpha^p$}.
+\end{proof}
+
+Now condition on $D$ satisfying \eqref{L08:eq:Dx-range} and having $O(\log^p
+n)$ large indices. Then, with high probability over $h$, there is no
+collision among the large indices: no two large indices are hashed into the
+same bucket. This holds because $m = \Theta(n^{1-2/p} \log n)$ is much larger
+than $\log^p n$. \added{Since $h$ is independent of $D$, the probability that
+some two of the $L = O(\log^p n)$ large indices collide is at most
+$\binom{L}{2} \frac{1}{m} = O\big(\frac{\log^{2p} n}{n^{1-2/p} \log
+n}\big)$, which tends to $0$ since $p > 2$ is a constant.} With the large indices dealt with
+separately, we are ready to apply Bernstein's bound to the small ones.
+
+\subsubsection{The small elements}
+
+We condition on the following events:
+\begin{enumerate}
+  \item $\norm{Dx}_\infty \in \big[\frac{\norm{x}_p}{10^{1/p}}, 10^{1/p}
+    \norm{x}_p\big]$, as in \eqref{L08:eq:Dx-range};
+  \item the number of large indices is $O(\log^p n)$;
+  \item all large indices are perfectly hashed by $h$;
+  \item \added{$\norm{Dx}_2^2 = O(\norm{x}_2^2)$. By Markov's inequality
+    and $\E_D[\norm{Dx}_2^2] = O(\norm{x}_2^2)$ (from the proof of
+    \cref{L08:clm:variance}), this holds with probability at least $19/20$
+    for a suitable constant.}
+\end{enumerate}
+\added{We need event 4 because we apply Bernstein's bound over the randomness
+of $P$, with $D$ fixed. For fixed $D$, by \eqref{L08:eq:var-P} the variance
+of the sum of the small terms in bucket $i$ is at most $v^2 = \frac{1}{m}
+\norm{Dx}_2^2$, which is $O(\frac{1}{m} n^{1-2/p} \norm{x}_p^2)$ under event
+4 and \cref{L08:clm:holder}. Note that event 3 concerns only the hash values
+of the large indices, which are independent of the hash values and signs of
+the small ones.}
+
+Every small index $j$ has $\abs{R_j} \le \abs{(Dx)_j} < \frac{\alpha
+\norm{x}_p}{\log n}$, so for the small indices we can take $K = \frac{\alpha
+\norm{x}_p}{\log n}$. We set $t = \frac{\norm{x}_p}{100}$ and $m =
+\Theta(n^{1-2/p} \log n)$. By Bernstein's bound, for each bucket $i$,
+\begin{equation}
+  \label{L08:eq:small-bernstein}
+  \Pr\Big[\Big|\sum_{\text{small } j} \mathbb{I}[h(j) = i] \, \sigma(j)
+  (Dx)_j\Big| > \frac{\norm{x}_p}{100}\Big]
+  \le C\big(e^{-\Theta(\log n)} + e^{-c \frac{\log n}{100 \alpha}}\big)
+  \le \frac{1}{n^2} .
+\end{equation}
+\added{Here $t^2 / v^2 = \Omega(m / n^{1-2/p}) = \Omega(\log n)$, with a
+constant that grows with the constant in $m = \Theta(n^{1-2/p} \log n)$, and
+$t / K = \frac{\log n}{100 \alpha}$. So both terms are at most
+$\frac{1}{2Cn^2}$ once the constant in $m$ is large enough and $\alpha$ is
+small enough.} \added{By a union bound over the $m \le n$ buckets, with
+probability at least $1 - \frac{1}{n}$} the ``signed
+sum'' of the small indices in every bucket is at most
+$\frac{\norm{x}_p}{100}$ in absolute value.
+
+\subsubsection{Wrapping up}
+
+Following the analysis of the buckets $(PDx)_i$, we know that for all $i$:
+\begin{itemize}
+  \item $\abs{(PDx)_i} \le \frac{\norm{x}_p}{100}$ if there is no large index
+    in the $i$-th bucket;
+  \item $\abs{(PDx)_i} = \abs{\sigma(j) (Dx)_j} \pm \frac{\norm{x}_p}{100} =
+    \abs{(Dx)_j} \pm \frac{\norm{x}_p}{100}$ if exactly one large index $j$
+    is in the $i$-th bucket;
+  \item no bucket contains more than one large index.
+\end{itemize}
+Since we also conditioned on $\norm{Dx}_\infty \in
+\big[\frac{\norm{x}_p}{10^{1/p}}, 10^{1/p} \norm{x}_p\big]$, we conclude that
+\begin{align}
+  \norm{PDx}_\infty &\le 10^{1/p} \norm{x}_p + \frac{\norm{x}_p}{100} ,
+    \label{L08:eq:final-upper} \\
+  \norm{PDx}_\infty &\ge \frac{\norm{x}_p}{10^{1/p}} -
+    \frac{\norm{x}_p}{100} . \label{L08:eq:final-lower}
+\end{align}
+\added{For \eqref{L08:eq:final-upper}, every bucket is at most
+$\norm{Dx}_\infty + \frac{\norm{x}_p}{100}$. For \eqref{L08:eq:final-lower},
+note that the coordinate $j$ achieving $\norm{Dx}_\infty \ge \norm{x}_p /
+10^{1/p}$ is large, since $\frac{\alpha}{\log n} < 10^{-1/p}$ for $n$ larger
+than a constant. So its bucket has absolute value at least $\norm{Dx}_\infty
+- \frac{\norm{x}_p}{100}$.}
+
+Therefore $\norm{PDx}_\infty$ is a good estimate of $\norm{x}_p$\added{, up
+to a constant factor: since $p > 2$, \eqref{L08:eq:final-upper} and
+\eqref{L08:eq:final-lower} put it between $0.3 \norm{x}_p$ and $3.2
+\norm{x}_p$}. We output $\norm{PDx}_\infty$ as the
+result of the algorithm. The overall space is $m = O(n^{1-2/p} \log n)$
+words, that is, $O(n^{1-2/p} \log^2 n)$ bits.
+
+\added{We make two final remarks. First, the sketch is maintained in the
+stream like the others: an update $(i_j, \Delta_j)$ adds $\Delta_j
+\sigma(i_j) / E_{i_j}^{1/p}$ to bucket $h(i_j)$. Here we treat the $E_i$, like
+$h$ and $\sigma$, as truly random, and we do not discuss how to store them or
+how to round the real-valued buckets to $O(\log n)$-bit words. Second, by a
+union bound, the estimate is within these constant factors with probability
+at least $\frac{7}{10} - o(1)$. Event 1 fails with probability at most
+$\frac{1}{5}$, events 2 and 4 each with probability at most $\frac{1}{20}$,
+event 3 with probability $o(1)$, and the bound on the small indices in every
+bucket with probability at most $\frac{1}{n}$.}

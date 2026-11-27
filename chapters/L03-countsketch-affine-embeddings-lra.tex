@@ -1,0 +1,912 @@
+\section{CountSketch, Affine Embeddings, and Low Rank Approximation}
+\label{chap:L03}
+\chaptersource{Lecture~3, September 24, 2020, by David P.~Woodruff.
+Compiled from the scribe notes of Divyansh Jhunjhunwala (first half) and
+Dongyu Li and Arvind Mahankali (second half), and from the lecture slides.}
+
+In \cref{chap:L02} we showed that CountSketch is a subspace embedding,
+assuming that CountSketch satisfies the JL moment property, which allowed us
+to use the approximate matrix product result. In this lecture we prove the two
+missing pieces:
+\begin{itemize}
+  \item the JL moment property implies the approximate matrix product result
+    (\cref{L03:sec:vectors-to-matrices});
+  \item CountSketch satisfies the JL moment property
+    (\cref{L03:sec:countsketch-jl}).
+\end{itemize}
+We then introduce affine embeddings (\cref{L03:sec:affine}) and apply them to
+low rank approximation (\cref{L03:sec:lra}).
+
+\subsection{From vectors to matrices}
+\label{L03:sec:vectors-to-matrices}
+
+We recall the definitions from \cref{chap:L02}.
+
+\begin{definition}[JL moment property]
+\label{L03:def:jl-moment}
+A distribution on matrices $S \in \R^{m \times n}$ has the
+\emph{$(\eps, \delta, \ell)$-JL moment property} if for all $x \in \R^n$ with
+$\norm{x}_2 = 1$,
+\[
+  \E_S\Big[\abs[\big]{\norm{Sx}_2^2 - 1}^\ell\Big] \le \eps^\ell \cdot \delta .
+\]
+\end{definition}
+
+The approximate matrix product result we are after says that for fixed
+matrices $C$ and $D$ of compatible dimensions ($C$ has $n$ columns and $D$
+has $n$ rows), a random $S \in \R^{m \times n}$ satisfying the JL moment
+property, and a fixed $\delta$,
+\begin{equation}
+  \label{L03:eq:amp-goal}
+  \Pr\Big[\norm{C S^\top S D - CD}_F^2 \le \frac{c}{\delta m}
+    \norm{C}_F^2 \norm{D}_F^2\Big] \ge 1 - \delta
+\end{equation}
+for an absolute constant $c$ \added{(the argument below gives
+$c = 18$ rather than the $c = 6$ of \cref{L02:lem:matrix-product}; see
+\cref{L03:rem:amp-constant})}.
+
+\added{Recall from \cref{chap:L02} that for a real random variable $Z$ and
+$p \ge 1$, $\norm{Z}_p = \big(\E\abs{Z}^p\big)^{1/p}$.}
+
+\begin{fact}[Minkowski's inequality; \cref{chap:L02}]
+\label{L03:fact:minkowski}
+For random variables $Y, Z$ and $p \ge 1$,
+$\norm{Y + Z}_p \le \norm{Y}_p + \norm{Z}_p$.
+\end{fact}
+
+So $\norm{\cdot}_p$ satisfies the triangle inequality on random variables. To
+prove the approximate matrix product result we first prove the following
+theorem.
+
+\begin{theorem}[From vectors to matrices]
+\label{L03:thm:vectors-to-matrices}
+For $\eps, \delta \in (0, \frac{1}{2})$, let $\mathcal{D}$ be a distribution
+on matrices $S \in \R^{m \times n}$ that satisfies the
+$(\eps, \delta, \ell)$-JL moment property for some $\ell \ge 2$. Then for
+matrices $A, B$ with $n$ rows,
+\[
+  \Pr_S\Big[\norm{A^\top S^\top S B - A^\top B}_F
+    \ge 3 \eps \norm{A}_F \norm{B}_F\Big] \le \delta .
+\]
+\end{theorem}
+
+We first show that the JL moment property implies that $S$ almost preserves
+inner products.
+
+\begin{lemma}
+\label{L03:lem:inner-products}
+Under the hypotheses of \cref{L03:thm:vectors-to-matrices}, for all
+$x, y \in \R^n$,
+\begin{equation}
+  \label{L03:eq:inner-products}
+  \norm[\big]{\inner{Sx}{Sy} - \inner{x}{y}}_\ell
+  \le 3 \eps \cdot \delta^{1/\ell} \norm{x}_2 \norm{y}_2 .
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+First let $x$ and $y$ be unit vectors. \added{Note that
+$\norm{S(x - y)}_2^2 = \norm{Sx}_2^2 + \norm{Sy}_2^2 - 2\inner{Sx}{Sy}$ and
+$\norm{x - y}_2^2 = 2 - 2\inner{x}{y}$, so
+$2\big(\inner{Sx}{Sy} - \inner{x}{y}\big)$ is the expression inside the norm on
+the right-hand side of the first line below.} Hence
+\begin{align}
+  \norm[\big]{\inner{Sx}{Sy} - \inner{x}{y}}_\ell
+  &= \frac{1}{2} \norm[\Big]{\big(\norm{Sx}_2^2 - 1\big)
+     + \big(\norm{Sy}_2^2 - 1\big)
+     - \big(\norm{S(x - y)}_2^2 - \norm{x - y}_2^2\big)}_\ell
+     \notag \\
+  &\le \frac{1}{2} \Big[\norm[\big]{\norm{Sx}_2^2 - 1}_\ell
+     + \norm[\big]{\norm{Sy}_2^2 - 1}_\ell
+     + \norm[\big]{\norm{S(x - y)}_2^2 - \norm{x - y}_2^2}_\ell\Big]
+     \label{L03:eq:ip-minkowski} \\
+  &\le \frac{1}{2} \Big(\eps \cdot \delta^{1/\ell} + \eps \cdot \delta^{1/\ell}
+     + \norm{x - y}_2^2 \, \eps \cdot \delta^{1/\ell}\Big)
+     \label{L03:eq:ip-jl} \\
+  &\le 3 \eps \cdot \delta^{1/\ell} ,
+     \label{L03:eq:ip-final}
+\end{align}
+where \eqref{L03:eq:ip-minkowski} follows from the triangle inequality
+(\cref{L03:fact:minkowski}), \eqref{L03:eq:ip-jl} follows from the JL moment
+property (applied to $x$, to $y$, and \added{to the unit vector
+$(x - y)/\norm{x - y}_2$, which brings out the factor $\norm{x - y}_2^2$}),
+and \eqref{L03:eq:ip-final} follows from bounding the squared norm of the
+difference of two unit vectors, $\norm{x - y}_2^2 \le 4$.
+
+For an arbitrary pair of vectors $x, y$, we normalize by the product of their
+norms, so that \eqref{L03:eq:ip-final} still holds for $x / \norm{x}_2$ and
+$y / \norm{y}_2$; multiplying through by $\norm{x}_2 \norm{y}_2$ gives
+\eqref{L03:eq:inner-products}.
+\end{proof}
+
+\begin{proof}[Proof of \cref{L03:thm:vectors-to-matrices}]
+We use \cref{L03:lem:inner-products} to bound the product of sketched
+matrices. Let $A$ be any matrix with columns $A_{*,1}, \ldots, A_{*,d}$ and
+$B$ any matrix with columns $B_{*,1}, \ldots, B_{*,d'}$. The $(i, j)$-th entry
+of the matrix $(SA)^\top (SB) - A^\top B$ is
+$\inner{SA_{*,i}}{SB_{*,j}} - \inner{A_{*,i}}{B_{*,j}}$. \added{We can
+assume that no column of $A$ or $B$ is zero, since a zero column contributes
+nothing to the error.} Define
+\[
+  Z_{i,j} = \frac{1}{\norm{A_{*,i}}_2 \norm{B_{*,j}}_2}
+  \big(\inner{SA_{*,i}}{SB_{*,j}} - \inner{A_{*,i}}{B_{*,j}}\big) .
+\]
+Then
+\[
+  \norm{(SA)^\top (SB) - A^\top B}_F^2
+  = \sum_i \sum_j \norm{A_{*,i}}_2^2 \norm{B_{*,j}}_2^2 Z_{i,j}^2 .
+\]
+For any $\ell \ge 2$ we can now write
+\begin{align}
+  \norm[\Big]{\norm{(SA)^\top (SB) - A^\top B}_F^2}_{\ell/2}
+  &= \norm[\Big]{\sum_i \sum_j \norm{A_{*,i}}_2^2 \norm{B_{*,j}}_2^2
+     Z_{i,j}^2}_{\ell/2} \notag \\
+  &\le \sum_i \sum_j \norm[\big]{\norm{A_{*,i}}_2^2 \norm{B_{*,j}}_2^2
+     Z_{i,j}^2}_{\ell/2}
+     \label{L03:eq:mat-minkowski} \\
+  &= \sum_i \sum_j \norm{A_{*,i}}_2^2 \norm{B_{*,j}}_2^2
+     \norm[\big]{Z_{i,j}^2}_{\ell/2} \notag \\
+  &= \sum_i \sum_j \norm{A_{*,i}}_2^2 \norm{B_{*,j}}_2^2
+     \norm{Z_{i,j}}_\ell^2 \notag \\
+  &\le \big(3 \eps \cdot \delta^{1/\ell}\big)^2 \sum_i \sum_j
+     \norm{A_{*,i}}_2^2 \norm{B_{*,j}}_2^2
+     \label{L03:eq:mat-lemma} \\
+  &= \big(3 \eps \cdot \delta^{1/\ell}\big)^2 \norm{A}_F^2 \norm{B}_F^2 ,
+     \label{L03:eq:mat-final}
+\end{align}
+where \eqref{L03:eq:mat-minkowski} is the triangle inequality
+\added{(\cref{L03:fact:minkowski} with $p = \ell/2 \ge 1$), the next two
+steps use $\norm{cY}_p = \abs{c} \norm{Y}_p$ and
+$\norm{Z^2}_{\ell/2} = (\E \abs{Z}^\ell)^{2/\ell} = \norm{Z}_\ell^2$}, and
+\eqref{L03:eq:mat-lemma} follows from \eqref{L03:eq:inner-products}.
+
+Since
+$\E\big[\norm{A^\top S^\top S B - A^\top B}_F^\ell\big]
+= \norm[\big]{\norm{A^\top S^\top S B - A^\top B}_F^2}_{\ell/2}^{\ell/2}$,
+we can write
+\begin{align}
+  \Pr\Big[\norm{A^\top S^\top S B - A^\top B}_F
+    \ge 3 \eps \norm{A}_F \norm{B}_F\Big]
+  &= \Pr\Big[\norm{A^\top S^\top S B - A^\top B}_F^\ell
+    \ge \big(3 \eps \norm{A}_F \norm{B}_F\big)^\ell\Big] \notag \\
+  &\le \Big(\frac{1}{3 \eps \norm{A}_F \norm{B}_F}\Big)^\ell
+    \E\Big[\norm{A^\top S^\top S B - A^\top B}_F^\ell\Big]
+    \label{L03:eq:markov} \\
+  &\le \Big(\frac{1}{3 \eps \norm{A}_F \norm{B}_F}\Big)^\ell
+    \Big(\big(3 \eps \cdot \delta^{1/\ell}\big)^2
+    \norm{A}_F^2 \norm{B}_F^2\Big)^{\ell/2}
+    \label{L03:eq:markov-bound} \\
+  &= \delta , \notag
+\end{align}
+where \eqref{L03:eq:markov} is Markov's inequality and
+\eqref{L03:eq:markov-bound} follows from \eqref{L03:eq:mat-final}.
+\end{proof}
+
+In the next section we bound the number $m$ of rows of a CountSketch in terms
+of $\eps^2$ and $\delta$, which recovers the approximate matrix product
+result.
+
+\subsection{CountSketch satisfies the JL moment property}
+\label{L03:sec:countsketch-jl}
+
+For $\ell = 1$ the JL moment property asks that $S$ approximately preserve
+squared norms. We prove the JL moment property for CountSketch with
+$\ell = 2$.
+
+A CountSketch matrix $S \in \R^{m \times n}$ is described by two hash
+functions:
+\begin{itemize}
+  \item $h\colon [n] \to [m]$, a pairwise independent hash function; $h(i)$
+    is the row index of the nonzero entry in the $i$-th column of $S$.
+  \item $\sigma\colon [n] \to \{-1, 1\}$, a $4$-wise independent hash
+    function, independent of $h$; $\sigma(i)$ is the sign of the nonzero entry
+    in the $i$-th column of $S$.
+\end{itemize}
+So $S_{h(i), i} = \sigma(i)$ and all other entries of $S$ are zero.
+\added{Pairwise independence of $h$ means that each $h(i)$ is uniform on
+$[m]$ and $\Pr[h(i_1) = j_1 \wedge h(i_2) = j_2] = 1/m^2$ for all
+$i_1 \neq i_2$ and all $j_1, j_2$.} For an event $E$, let $\1[E] = 1$ if $E$
+holds and $\1[E] = 0$ otherwise. Then
+$(Sx)_j = \sum_{i \in [n]} \1[h(i) = j] \, \sigma(i) x_i$.
+
+\begin{lemma}
+\label{L03:lem:countsketch-mean}
+For a CountSketch matrix $S$ and every $x \in \R^n$,
+$\E\big[\norm{Sx}_2^2\big] = \norm{x}_2^2$.
+\end{lemma}
+
+\begin{proof}
+\begin{align}
+  \E\big[\norm{Sx}_2^2\big]
+  &= \sum_{j \in [m]} \E\Big[\Big(\sum_{i \in [n]} \1[h(i) = j]
+     \, \sigma(i) x_i\Big)^2\Big] \notag \\
+  &= \sum_{j \in [m]} \sum_{i_1, i_2 \in [n]}
+     \E\big[\1[h(i_1) = j] \, \1[h(i_2) = j] \, \sigma(i_1) \sigma(i_2)\big]
+     x_{i_1} x_{i_2}
+     \label{L03:eq:mean-expand} \\
+  &= \sum_{j \in [m]} \sum_{i \in [n]} \E\big[\1[h(i) = j]^2\big] x_i^2
+     \label{L03:eq:mean-diag} \\
+  &= \sum_{j \in [m]} \frac{1}{m} \sum_{i \in [n]} x_i^2
+     = \norm{x}_2^2 . \notag
+\end{align}
+Equation \eqref{L03:eq:mean-expand} follows from expanding the square and
+linearity of expectation. Equation \eqref{L03:eq:mean-diag} uses the
+following observations:
+\begin{itemize}
+  \item $h$ and $\sigma$ are independent of each other;
+  \item when $i_1 \neq i_2$,
+    $\E[\sigma(i_1) \sigma(i_2)] = \E[\sigma(i_1)] \E[\sigma(i_2)]$;
+  \item $\E[\sigma(i)] = 0$, and $\sigma(i)^2 = 1$ always.
+\end{itemize}
+So all cross terms in \eqref{L03:eq:mean-expand} vanish, leaving only the
+expression in \eqref{L03:eq:mean-diag}.
+\end{proof}
+
+Thus CountSketch preserves norms in expectation.
+
+\begin{theorem}[CountSketch has the JL moment property]
+\label{L03:thm:countsketch-jl}
+Let $S \in \R^{m \times n}$ be a CountSketch matrix. For every unit vector
+$x \in \R^n$, $\E\big[(\norm{Sx}_2^2 - 1)^2\big] \le 2/m$. In particular, if
+$m \ge 2/(\eps^2 \delta)$, then $S$ has the $(\eps, \delta, 2)$-JL moment
+property.
+\end{theorem}
+
+\begin{proof}
+For $\ell = 2$ we have
+\begin{equation}
+  \label{L03:eq:second-moment}
+  \E\Big[\big(\norm{Sx}_2^2 - 1\big)^2\Big]
+  = \E\big[\norm{Sx}_2^4\big] - 2 \E\big[\norm{Sx}_2^2\big] + 1 .
+\end{equation}
+We now bound $\E\big[\norm{Sx}_2^4\big]$:
+\begin{align*}
+  \E\big[\norm{Sx}_2^4\big]
+  &= \E\Big[\big(\norm{Sx}_2^2\big)^2\Big] \\
+  &= \E\Big[\sum_{j \in [m]} \sum_{j' \in [m]}
+     \Big(\sum_{i \in [n]} \1[h(i) = j] \, \sigma(i) x_i\Big)^2
+     \Big(\sum_{i' \in [n]} \1[h(i') = j'] \, \sigma(i') x_{i'}\Big)^2\Big] \\
+  &= \sum_{j_1, j_2, i_1, i_2, i_3, i_4}
+     \E\big[\1[h(i_1) = j_1] \, \1[h(i_2) = j_1] \, \1[h(i_3) = j_2] \,
+     \1[h(i_4) = j_2] \\
+  &\qquad\qquad\qquad\qquad \cdot \sigma(i_1) \sigma(i_2) \sigma(i_3)
+     \sigma(i_4)\big] \, x_{i_1} x_{i_2} x_{i_3} x_{i_4} .
+\end{align*}
+By the $4$-wise independence of $\sigma$ (and its independence from $h$), the
+expectation of a term is zero unless the indices $\{i_1, i_2, i_3, i_4\}$ can
+be partitioned into equal pairs: if some index occurs exactly once, its sign
+has mean zero and is independent of the other signs. This leaves the
+following cases.
+
+\emph{Case 1: $i_1 = i_2 = i_3 = i_4$.} Since there is only one nonzero in
+each column of $S$, the term is nonzero only if $j_1 = j_2$. These terms give
+\[
+  \sum_{j \in [m]} \sum_{i \in [n]} \E\big[\1[h(i) = j]^4\big] x_i^4
+  = \sum_{j \in [m]} \sum_{i \in [n]} \Pr[h(i) = j] \, x_i^4
+  = \sum_{j \in [m]} \frac{1}{m} \sum_{i \in [n]} x_i^4
+  = \norm{x}_4^4 .
+\]
+
+\emph{Case 2: $i_1 = i_2$, $i_3 = i_4$, $i_1 \neq i_3$.} We get
+\begin{align*}
+  &\sum_{j_1, j_2 \in [m]} \sum_{\substack{i_1, i_3 \in [n] \\ i_1 \neq i_3}}
+    \E\big[\1[h(i_1) = j_1]^2 \, \1[h(i_3) = j_2]^2\big]
+    x_{i_1}^2 x_{i_3}^2 \\
+  &\qquad = \sum_{j_1, j_2 \in [m]} \sum_{\substack{i_1, i_3 \in [n] \\ i_1 \neq i_3}}
+    \Pr\big[h(i_1) = j_1 \wedge h(i_3) = j_2\big] x_{i_1}^2 x_{i_3}^2 \\
+  &\qquad = \sum_{j_1, j_2 \in [m]} \frac{1}{m^2}
+    \sum_{\substack{i_1, i_3 \in [n] \\ i_1 \neq i_3}} x_{i_1}^2 x_{i_3}^2
+    \qquad \text{(pairwise independence of $h$)} \\
+  &\qquad = \sum_{i_1, i_3 \in [n]} x_{i_1}^2 x_{i_3}^2 - \sum_{i \in [n]} x_i^4
+   = \norm{x}_2^4 - \norm{x}_4^4 .
+\end{align*}
+
+\emph{Case 3: $i_1 = i_3$, $i_2 = i_4$, $i_1 \neq i_2$.} Again $j_1 = j_2$
+is necessary, by the same reasoning as in Case 1, which gives
+\begin{align*}
+  &\sum_{j \in [m]} \sum_{\substack{i_1, i_2 \in [n] \\ i_1 \neq i_2}}
+    \E\big[\1[h(i_1) = j]^2 \, \1[h(i_2) = j]^2\big] x_{i_1}^2 x_{i_2}^2 \\
+  &\qquad = \sum_{j \in [m]} \sum_{\substack{i_1, i_2 \in [n] \\ i_1 \neq i_2}}
+    \Pr\big[h(i_1) = j \wedge h(i_2) = j\big] x_{i_1}^2 x_{i_2}^2 \\
+  &\qquad = \sum_{j \in [m]} \frac{1}{m^2}
+    \sum_{\substack{i_1, i_2 \in [n] \\ i_1 \neq i_2}} x_{i_1}^2 x_{i_2}^2
+    \qquad \text{(pairwise independence of $h$)} \\
+  &\qquad = \frac{1}{m} \sum_{\substack{i_1, i_2 \in [n] \\ i_1 \neq i_2}}
+    x_{i_1}^2 x_{i_2}^2
+   \le \frac{1}{m} \sum_{i_1, i_2 \in [n]} x_{i_1}^2 x_{i_2}^2
+   = \frac{1}{m} \norm{x}_2^4 .
+\end{align*}
+
+\emph{Case 4: $i_1 = i_4$, $i_2 = i_3$, $i_1 \neq i_2$.} This is equivalent
+to Case 3 and adds a further $\frac{1}{m} \norm{x}_2^4$ to the total.
+
+\added{These four cases are disjoint and cover every way of partitioning
+$\{i_1, i_2, i_3, i_4\}$ into equal pairs.} Adding them up, for a unit vector
+$x$ we get $\E\big[\norm{Sx}_2^4\big] \le \big(1 + \frac{2}{m}\big)
+\norm{x}_2^4 = 1 + \frac{2}{m}$ \added{(and $\E\big[\norm{Sx}_2^4\big] \ge
+\norm{x}_2^4 = 1$, since Cases~1 and~2 add up to $\norm{x}_2^4$ and Cases~3
+and~4 are nonnegative)}. Together with
+$\E\big[\norm{Sx}_2^2\big] = 1$ (\cref{L03:lem:countsketch-mean}), we can now
+bound \eqref{L03:eq:second-moment}:
+\[
+  \E\Big[\big(\norm{Sx}_2^2 - 1\big)^2\Big]
+  = \E\big[\norm{Sx}_2^4\big] - 2 \E\big[\norm{Sx}_2^2\big] + 1
+  \le \Big(1 + \frac{2}{m}\Big) - 2 + 1 = \frac{2}{m} .
+\]
+For the JL moment property with $\ell = 2$ we need this to be at most
+$\eps^2 \delta$, so we set $m = 2/(\eps^2 \delta)$ (or larger).
+\end{proof}
+
+Substituting $\eps^2 = 2/(\delta m)$ into
+\cref{L03:thm:vectors-to-matrices} gives the approximate matrix product
+result for CountSketch.
+
+\begin{corollary}[Approximate matrix product for CountSketch]
+\label{L03:cor:amp-countsketch}
+Let $S \in \R^{m \times n}$ be a CountSketch matrix and
+$\delta \in (0, \frac{1}{2})$\added{, with $m > 8/\delta$}. For matrices $A, B$ with
+$n$ rows,
+\[
+  \Pr\Big[\norm{A^\top S^\top S B - A^\top B}_F^2
+    \le \frac{18}{\delta m} \norm{A}_F^2 \norm{B}_F^2\Big] \ge 1 - \delta .
+\]
+\end{corollary}
+
+\begin{proof}
+\added{Let $\eps = \sqrt{2/(\delta m)}$, so that $\eps < \frac{1}{2}$ because
+$m > 8/\delta$. By \cref{L03:thm:countsketch-jl}, $S$ has the
+$(\eps, \delta, 2)$-JL moment property. So by
+\cref{L03:thm:vectors-to-matrices}, with probability at least $1 - \delta$,
+\[
+  \norm{A^\top S^\top S B - A^\top B}_F^2 < 9 \eps^2 \norm{A}_F^2 \norm{B}_F^2
+  = \frac{18}{\delta m} \norm{A}_F^2 \norm{B}_F^2 . \qedhere
+\]}
+\end{proof}
+
+\begin{remark}
+\label{L03:rem:amp-constant}
+\added{Note that the argument above gives \eqref{L03:eq:amp-goal} with
+$c = 18$ rather than $c = 6$: squaring the bound $3\eps \norm{A}_F \norm{B}_F$
+of \cref{L03:thm:vectors-to-matrices} gives $9\eps^2$, not $3\eps^2$. The
+constant does not matter for the application in \cref{chap:L02}.}
+\added{There we take $A = B = U$, where $U \in \R^{n \times d}$ has
+orthonormal columns spanning the column span of the data matrix, so that
+$U^\top U = I_d$ and $\norm{U}_F^2 = d$. If $m \ge 18 d^2 / (\delta \eps^2)$,
+then by \cref{L03:cor:amp-countsketch}, with probability at least
+$1 - \delta$,
+\[
+  \norm{U^\top S^\top S U - I_d}_2 \le \norm{U^\top S^\top S U - I_d}_F
+  \le \eps .
+\]
+So CountSketch with $O(d^2/(\delta \eps^2))$ rows is a subspace embedding with
+probability at least $1 - \delta$, as claimed in \cref{chap:L02}.}
+\end{remark}
+
+\subsection{Affine embeddings}
+\label{L03:sec:affine}
+
+Consider the generalized regression problem
+\[
+  \min_X \norm{AX - B}_F^2 ,
+\]
+where $A \in \R^{n \times d}$ is a tall and thin matrix with $d$ columns, and
+$B \in \R^{n \times d'}$ is a matrix with a large number $d'$ of columns,
+potentially much larger than $d$; the variable is $X \in \R^{d \times d'}$.
+
+We could solve the regression problem for each column of $B$ separately and
+form the matrix $X$, but this is slow when $B$ has many columns. We also
+cannot directly apply subspace embeddings, because the dimension of the
+relevant subspace (the column span of $A$ together with the columns of $B$)
+grows with the number of columns of $B$.
+
+\begin{definition}[Affine embedding]
+\label{L03:def:affine}
+A matrix $S \in \R^{m \times n}$ is an \emph{affine embedding} for $A$ and
+$B$ if
+\[
+  \norm{S(AX - B)}_F^2 = (1 \pm \eps) \norm{AX - B}_F^2
+  \quad \text{for all } X \in \R^{d \times d'} .
+\]
+\end{definition}
+
+Let us try to show $\norm{SAX - SB}_F = (1 \pm \eps) \norm{AX - B}_F$ for all
+$X$, and see what properties we need of $S$. We work with the squared form of
+\cref{L03:def:affine}. Just as for subspace embeddings, we can assume that
+$A$ has orthonormal columns. Let $X^*$ be the optimum, and let
+\[
+  B^* = AX^* - B .
+\]
+\added{The normal equations $A^\top (AX^* - B) = 0$ say that
+$A^\top B^* = 0$:} the columns of $B^*$ are orthogonal to the column span of
+$A$. \added{We write
+$a \in b \pm c$ for $b - c \le a \le b + c$.} We use two basic facts about the
+Frobenius norm.
+
+\begin{lemma}
+\label{L03:lem:frobenius}
+\begin{enumerate}[label=(\roman*)]
+  \item For two matrices $C, D \in \R^{p \times q}$,
+    $\norm{C + D}_F^2 = \norm{C}_F^2 + \norm{D}_F^2 + 2\tr(C^\top D)$.
+  \item For matrices $C \in \R^{p \times q}$ and $D \in \R^{q \times p}$,
+    $\abs{\tr(CD)} \le \norm{C}_F \norm{D}_F$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+(i) For $i \in [q]$, let $C_{*,i}$ and $D_{*,i}$ be the $i$-th columns of
+$C$ and $D$. Then
+\begin{align*}
+  \norm{C + D}_F^2
+  &= \sum_{i=1}^q \norm{C_{*,i} + D_{*,i}}_2^2
+   = \sum_{i=1}^q \Big(\norm{C_{*,i}}_2^2 + \norm{D_{*,i}}_2^2
+     + 2 \inner{C_{*,i}}{D_{*,i}}\Big) \\
+  &= \sum_{i=1}^q \norm{C_{*,i}}_2^2 + \sum_{i=1}^q \norm{D_{*,i}}_2^2
+     + 2 \sum_{i=1}^q \inner{C_{*,i}}{D_{*,i}}
+   = \norm{C}_F^2 + \norm{D}_F^2 + 2 \tr(C^\top D) ,
+\end{align*}
+since the entry of $C^\top D$ in row $i$ and column $i$ is
+$\inner{C_{*,i}}{D_{*,i}}$.
+
+(ii) Writing $C_{i,*}$ for the rows of $C$ and $D_{*,i}$ for the columns of
+$D$,
+\[
+  \abs{\tr(CD)} = \abs[\Big]{\sum_{i=1}^p \inner{C_{i,*}}{D_{*,i}}}
+  \le \sum_{i=1}^p \norm{C_{i,*}}_2 \norm{D_{*,i}}_2
+  \le \Big(\sum_{i=1}^p \norm{C_{i,*}}_2^2\Big)^{1/2}
+      \Big(\sum_{i=1}^p \norm{D_{*,i}}_2^2\Big)^{1/2}
+  = \norm{C}_F \norm{D}_F ,
+\]
+where the first inequality follows from the triangle inequality and the
+Cauchy--Schwarz inequality (applied to each of the inner products), and the
+second inequality follows from the Cauchy--Schwarz inequality as well, this
+time applied to the vectors
+$(\norm{C_{1,*}}_2, \ldots, \norm{C_{p,*}}_2)$ and
+$(\norm{D_{*,1}}_2, \ldots, \norm{D_{*,p}}_2)$.
+\end{proof}
+
+\begin{theorem}[Sufficient conditions for an affine embedding]
+\label{L03:thm:affine}
+Let $A \in \R^{n \times d}$ have orthonormal columns, let
+$B \in \R^{n \times d'}$, let $X^*$ and $B^* = AX^* - B$ be as above, and let
+$\eps \in (0, 1)$. Suppose $S \in \R^{m \times n}$ satisfies:
+\begin{enumerate}[label=(\alph*)]
+  \item \label{L03:item:affine-se} $S$ is a subspace embedding for the column
+    span of $A$: $\norm{SAy}_2^2 = (1 \pm \eps) \norm{Ay}_2^2$ for all
+    $y \in \R^d$;
+  \item \label{L03:item:affine-amp} $\norm{A^\top S^\top S B^*}_F \le
+    \eps \norm{B^*}_F$ (this follows from the approximate matrix product
+    result, see below);
+  \item \label{L03:item:affine-fixed} $\norm{SB^*}_F^2 = (1 \pm \eps)
+    \norm{B^*}_F^2$.
+\end{enumerate}
+Then $\norm{S(AX - B)}_F^2 = (1 \pm 3\eps) \norm{AX - B}_F^2$ for all
+$X \in \R^{d \times d'}$.
+\end{theorem}
+
+\begin{proof}
+Let us first analyze the expression
+$\norm{S(AX - B)}_F^2 - \norm{SB^*}_F^2$:
+\begin{align}
+  \norm{S(AX - B)}_F^2 - \norm{SB^*}_F^2
+  &= \norm{SA(X - X^*) + S(AX^* - B)}_F^2 - \norm{SB^*}_F^2 \notag \\
+  &= \norm{SA(X - X^*)}_F^2 + \norm{S(AX^* - B)}_F^2 \notag \\
+  &\qquad + 2\tr\big[(X - X^*)^\top A^\top S^\top S (AX^* - B)\big]
+     - \norm{SB^*}_F^2
+     \label{L03:eq:affine-expand} \\
+  &= \norm{SA(X - X^*)}_F^2
+     + 2\tr\big[(X - X^*)^\top A^\top S^\top S B^*\big]
+     \label{L03:eq:affine-cancel} \\
+  &\in \norm{SA(X - X^*)}_F^2
+     \pm 2 \norm{X - X^*}_F \norm{A^\top S^\top S B^*}_F
+     \label{L03:eq:affine-trace} \\
+  &\in \norm{SA(X - X^*)}_F^2 \pm 2 \eps \norm{X - X^*}_F \norm{B^*}_F
+     \label{L03:eq:affine-amp} \\
+  &\in \norm{A(X - X^*)}_F^2 \notag \\
+  &\qquad \pm \eps \Big(\norm{A(X - X^*)}_F^2
+     + 2 \norm{X - X^*}_F \norm{B^*}_F\Big) .
+     \label{L03:eq:affine-se}
+\end{align}
+The steps use the following facts:
+\begin{itemize}
+  \item \eqref{L03:eq:affine-expand}: \cref{L03:lem:frobenius}(i).
+  \item \eqref{L03:eq:affine-cancel}:
+    $\norm{S(AX^* - B)}_F^2 = \norm{SB^*}_F^2$, because $B^* = AX^* - B$.
+  \item \eqref{L03:eq:affine-trace}: \cref{L03:lem:frobenius}(ii).
+  \item \eqref{L03:eq:affine-amp}: assumption \ref{L03:item:affine-amp}.
+  \item \eqref{L03:eq:affine-se}: assumption \ref{L03:item:affine-se},
+    applied to each column of $A(X - X^*)$, which lies in the column span of
+    $A$; so the Frobenius norm is preserved up to a multiplicative
+    $(1 \pm \eps)$.
+\end{itemize}
+
+Now consider the normal equations, analogous to those for least squares
+regression in \cref{chap:L01}: since the columns of $B^*$ are orthogonal to
+the column span of $A$,
+\begin{equation}
+  \label{L03:eq:affine-pythagoras}
+  \norm{AX - B}_F^2 = \norm{A(X - X^*)}_F^2 + \norm{B^*}_F^2 .
+\end{equation}
+We subtract the unsketched difference $\norm{AX - B}_F^2 - \norm{B^*}_F^2$
+from the sketched difference:
+\begin{align}
+  &\norm{S(AX - B)}_F^2 - \norm{SB^*}_F^2
+    - \big(\norm{AX - B}_F^2 - \norm{B^*}_F^2\big) \notag \\
+  &\qquad \in \pm \eps \Big(\norm{A(X - X^*)}_F^2
+     + 2 \norm{X - X^*}_F \norm{B^*}_F\Big) \notag \\
+  &\qquad \in \pm \eps \Big(\norm{A(X - X^*)}_F^2
+     + 2 \norm{A(X - X^*)}_F \norm{B^*}_F + \norm{B^*}_F^2\Big)
+     \label{L03:eq:affine-orth} \\
+  &\qquad = \pm \eps \big(\norm{A(X - X^*)}_F + \norm{B^*}_F\big)^2 \notag \\
+  &\qquad \in \pm 2 \eps \Big(\norm{A(X - X^*)}_F^2 + \norm{B^*}_F^2\Big)
+     \label{L03:eq:affine-amgm} \\
+  &\qquad = \pm 2 \eps \norm{AX - B}_F^2 . \notag
+\end{align}
+In \eqref{L03:eq:affine-orth} we used that $A$ has orthonormal columns, so
+$\norm{X - X^*}_F = \norm{A(X - X^*)}_F$ \added{(and added the nonnegative
+term $\norm{B^*}_F^2$)}; in \eqref{L03:eq:affine-amgm} we used
+$(a + b)^2 \le 2a^2 + 2b^2$, because $ab \le \frac{a^2 + b^2}{2}$; the last
+step is \eqref{L03:eq:affine-pythagoras}.
+
+Finally, by assumption \ref{L03:item:affine-fixed},
+\begin{align*}
+  \norm{S(AX - B)}_F^2
+  &\in \norm{AX - B}_F^2 + \big(\norm{SB^*}_F^2 - \norm{B^*}_F^2\big)
+    \pm 2\eps \norm{AX - B}_F^2 \\
+  &\subseteq (1 \pm 2\eps) \norm{AX - B}_F^2 \pm \eps \norm{B^*}_F^2
+   = (1 \pm 2\eps) \norm{AX - B}_F^2 \pm \eps \norm{AX^* - B}_F^2 \\
+  &\subseteq (1 \pm 3\eps) \norm{AX - B}_F^2 .
+\end{align*}
+The last step holds because at the optimum $X^*$, $\norm{AX^* - B}_F^2$ is at
+most $\norm{AX - B}_F^2$ for any other $X$, by definition of being optimal.
+\end{proof}
+
+So $S$ is an affine embedding if it satisfies these properties:
+\begin{itemize}
+  \item $S$ is a subspace embedding for the column span of $A$;
+  \item $S$ satisfies the approximate matrix product result;
+  \item $S$ preserves the Frobenius norm of the fixed matrix $B^*$ up to a
+    factor $1 \pm \eps$, with constant probability.
+\end{itemize}
+For the second property, note that
+$\norm{A^\top S^\top S B^* - A^\top B^*}_F^2 = \norm{A^\top S^\top S B^* -
+0}_F^2 = \norm{A^\top S^\top S B^*}_F^2$, because the columns of $B^*$ are
+orthogonal to the column span of $A$. If $S$ satisfies the approximate matrix
+product result \eqref{L03:eq:amp-goal}, then with constant probability
+$\norm{A^\top S^\top S B^*}_F^2 \le O(\frac{1}{m}) \norm{A}_F^2 \cdot
+\norm{B^*}_F^2$. Since $A$ is an $n \times d$ matrix with orthonormal
+columns, $\norm{A}_F^2 = d$. Therefore
+$\norm{A^\top S^\top S B^*}_F^2 \le \eps^2 \norm{B^*}_F^2$ once the number of
+rows of $S$ is $m = O(d/\eps^2)$ (with a large enough constant), and then
+$\norm{A^\top S^\top S B^*}_F \le \eps \norm{B^*}_F$.
+
+For the third property, $B^* = AX^* - B$ does not depend on $X$, so we only
+need it for one fixed matrix, which is not much to ask. CountSketch satisfies
+it with $O(1/\eps^2)$ rows.
+
+\begin{lemma}
+\label{L03:lem:countsketch-frobenius}
+Let $B^* \in \R^{n \times d'}$ be a fixed matrix and $S \in \R^{m \times n}$
+a CountSketch matrix. If $m = O(1/\eps^2)$, then
+$\norm{SB^*}_F^2 = (1 \pm \eps) \norm{B^*}_F^2$ with constant probability.
+\end{lemma}
+
+This lemma was Problem~3 of Homework~1 in Fall 2017. The key idea of the proof
+is to use Chebyshev's inequality to bound the failure probability, by first
+computing the expectation and the variance of $\norm{SB^*}_F^2$.
+
+\begin{proof}
+For the expectation, by \cref{L03:lem:countsketch-mean} applied to each
+column,
+\begin{equation}
+  \label{L03:eq:frob-mean}
+  \E\big[\norm{SB^*}_F^2\big]
+  = \sum_{j \in [d']} \E\big[\norm{SB^*_{*,j}}_2^2\big]
+  = \sum_{j \in [d']} \norm{B^*_{*,j}}_2^2
+  = \norm{B^*}_F^2 .
+\end{equation}
+To bound the variance of $\norm{SB^*}_F^2$, it is enough to compute
+$\E\big[\norm{SB^*}_F^4\big]$. This is similar to the computation of
+$\E\big[\norm{Sx}_2^4\big]$ in the proof of \cref{L03:thm:countsketch-jl}.
+
+Write $b_i = B^*_{i,*}$ for the $i$-th row of $B^*$. Row $j$ of $SB^*$ is
+$\sum_{i \,:\, h(i) = j} \sigma(i) b_i$, so
+\[
+  \norm{SB^*}_F^2
+  = \sum_{j \in [m]} \norm[\Big]{\sum_{i \,:\, h(i) = j} \sigma(i) b_i}_2^2
+  = \sum_{j \in [m]} \sum_{i, i' \,:\, h(i) = h(i') = j}
+    \sigma(i) \sigma(i') \inner{b_i}{b_{i'}} .
+\]
+For any fixed $h$, taking expectation over $\sigma$ gives
+$\E[\sigma(i) \sigma(i')] = 0$ unless $i = i'$, in which case
+$\E[\sigma(i) \sigma(i')] = 1$; this gives \eqref{L03:eq:frob-mean} again. We
+also have
+\[
+  \norm{SB^*}_F^4
+  = \sum_{j_1, j_2 \in [m]}
+    \Big(\sum_{i_1, i_2 \,:\, h(i_1) = h(i_2) = j_1}
+      \sigma(i_1) \sigma(i_2) \inner{b_{i_1}}{b_{i_2}}\Big)
+    \Big(\sum_{i_3, i_4 \,:\, h(i_3) = h(i_4) = j_2}
+      \sigma(i_3) \sigma(i_4) \inner{b_{i_3}}{b_{i_4}}\Big) ,
+\]
+so $\E\big[\norm{SB^*}_F^4\big]$ equals
+\begin{multline*}
+  \sum_{\substack{j_1, j_2 \in [m] \\ i_1, i_2, i_3, i_4 \in [n]}}
+  \E\big[\1[h(i_1) = j_1] \, \1[h(i_2) = j_1] \, \1[h(i_3) = j_2] \,
+    \1[h(i_4) = j_2] \\
+  \cdot \sigma(i_1) \sigma(i_2) \sigma(i_3) \sigma(i_4)\big]
+  \inner{b_{i_1}}{b_{i_2}} \inner{b_{i_3}}{b_{i_4}} .
+\end{multline*}
+Taking expectation with respect to $\sigma$, a term can be nonzero only if
+$\{i_1, i_2, i_3, i_4\}$ can be partitioned into equal pairs. This drives the
+following cases.
+
+\emph{Case: $j_1 \neq j_2$.} Then $\{i_1, i_2\}$ must be disjoint from
+$\{i_3, i_4\}$, since we cannot have $h(i) = j_1$ and $h(i) = j_2$ for one
+$i$. So $i_1 = i_2$ and $i_3 = i_4$ with $i_1 \neq i_3$ are the only terms
+that contribute, and the total contribution of the terms with
+$j_1 \neq j_2$ is
+\[
+  \sum_{\substack{j_1, j_2 \in [m] \\ j_1 \neq j_2}}
+  \sum_{\substack{i_1, i_3 \in [n] \\ i_1 \neq i_3}}
+  \frac{1}{m^2} \norm{b_{i_1}}_2^2 \norm{b_{i_3}}_2^2
+  \le \norm{B^*}_F^4 - \sum_{i \in [n]} \norm{b_i}_2^4 .
+\]
+
+\emph{Case: $j_1 = j_2$ and $i_1 = i_2 = i_3 = i_4$.} The total contribution
+of these terms is
+\[
+  \sum_{j \in [m]} \sum_{i \in [n]} \frac{1}{m} \norm{b_i}_2^4
+  = \sum_{i \in [n]} \norm{b_i}_2^4 .
+\]
+
+\emph{Case: $j_1 = j_2$, and $i_1 = i_2$, $i_3 = i_4$, $i_1 \neq i_3$.} The
+total contribution of these terms is
+\[
+  \sum_{j \in [m]} \sum_{\substack{i_1, i_3 \in [n] \\ i_1 \neq i_3}}
+  \frac{1}{m^2} \norm{b_{i_1}}_2^2 \norm{b_{i_3}}_2^2
+  \le \frac{1}{m} \norm{B^*}_F^4 .
+\]
+
+\emph{Case: $j_1 = j_2$, and $i_1 = i_3$, $i_2 = i_4$, $i_1 \neq i_2$.} The
+total contribution of these terms is
+\[
+  \sum_{j \in [m]} \sum_{\substack{i_1, i_2 \in [n] \\ i_1 \neq i_2}}
+  \frac{1}{m^2} \inner{b_{i_1}}{b_{i_2}}^2
+  \le \frac{1}{m} \norm{B^*}_F^4 ,
+\]
+\added{by the Cauchy--Schwarz inequality
+$\inner{b_{i_1}}{b_{i_2}}^2 \le \norm{b_{i_1}}_2^2 \norm{b_{i_2}}_2^2$.}
+
+\emph{Case: $j_1 = j_2$, and $i_1 = i_4$, $i_2 = i_3$, $i_1 \neq i_2$.} This
+case is the same as the previous one, and contributes at most
+$\frac{1}{m} \norm{B^*}_F^4$.
+
+In total, $\E\big[\norm{SB^*}_F^4\big] \le \norm{B^*}_F^4 + \frac{3}{m}
+\norm{B^*}_F^4$. Hence
+\[
+  \Var\big[\norm{SB^*}_F^2\big]
+  = \E\big[\norm{SB^*}_F^4\big] - \E\big[\norm{SB^*}_F^2\big]^2
+  \le \frac{3}{m} \norm{B^*}_F^4 .
+\]
+By Chebyshev's inequality,
+\[
+  \Pr\Big[\abs[\big]{\norm{SB^*}_F^2 - \norm{B^*}_F^2}
+    \ge \eps \norm{B^*}_F^2\Big]
+  \le \frac{3 \norm{B^*}_F^4 / m}{\eps^2 \norm{B^*}_F^4}
+  \le \frac{1}{10}
+\]
+for a suitably chosen $m = \Theta(1/\eps^2)$ (any $m \ge 30/\eps^2$).
+\end{proof}
+
+\begin{remark}
+\label{L03:rem:countsketch-affine}
+\added{For CountSketch, property \ref{L03:item:affine-se} of
+\cref{L03:thm:affine} holds with constant probability once
+$m = O(d^2/\eps^2)$ (\cref{L03:rem:amp-constant}), property
+\ref{L03:item:affine-amp} once $m = O(d/\eps^2)$, and property
+\ref{L03:item:affine-fixed} once $m = O(1/\eps^2)$
+(\cref{L03:lem:countsketch-frobenius}). We choose the constants so that each
+property fails with probability at most $1/10$. Then by a union bound, a
+CountSketch with $O(d^2/\eps^2)$ rows is an affine embedding with probability
+at least $7/10$, after replacing $\eps$ by $\eps/3$. Note that the number of
+rows does not depend on the number $d'$ of columns of $B$.}
+\end{remark}
+
+\subsection{Low rank approximation}
+\label{L03:sec:lra}
+
+We now consider an application of affine embeddings which arises often when
+dealing with large datasets. Consider a matrix $A \in \R^{n \times d}$, where
+$n$ and $d$ may both be large\added{; think of its rows as $n$ points in
+$\R^d$}.
+\added{For example, $A$ is a customer-product matrix, where $A_{ij}$ is how
+many times customer $i$ purchased item $j$.} In many cases,
+$A$ may be approximated by a low rank matrix $UV$, where
+$U \in \R^{n \times k}$, $V \in \R^{k \times d}$, and $k \ll n, d$ ($k$ is an
+upper bound on the rank of $U$ and $V$).
+
+This offers several advantages when $k$ is small. First, the amount of space
+needed to store $A$ decreases from $O(nd)$ to $O(nk + kd)$. In addition,
+multiplication of $A$ by a vector $x \in \R^d$ can be done in $O(nk + kd)$
+time, by first multiplying $x$ by $V$ and then by $U$. Finally, a low rank
+approximation may remove noise which had artificially increased the rank of
+$A$, and can improve the interpretability of the data.
+
+\subsubsection{Exact algorithms with the SVD}
+
+Consider the singular value decomposition $A = U \Sigma V^\top$. If it can be
+computed, then we can obtain a good rank-$k$ approximation of $A$ as follows.
+Let $\sigma_1 \ge \sigma_2 \ge \cdots \ge \sigma_r > 0$ be the nonzero
+singular values of $A$, where $r$ is the rank of $A$. Define $\Sigma_k$ to be
+the diagonal matrix with $\sigma_1, \sigma_2, \ldots, \sigma_k$ on its
+diagonal. In addition, take $V_k^\top$ to be the matrix consisting of the
+first $k$ rows of $V^\top$ (in other words, the top $k$ right singular
+vectors\added{, which are the top $k$ principal components}). Similarly, take $U_k$ to be the matrix consisting of the
+$k$ leftmost columns of $U$. Then $A_k = U_k \Sigma_k V_k^\top$ is a matrix of
+rank $k$ \added{(and $A = U_k \Sigma_k V_k^\top + E$ for a residual matrix
+$E$)}, which is in fact the best rank-$k$ approximation to
+$A$ in the sense that
+\[
+  A_k = \argmin_{\text{rank-$k$ matrices } A'} \norm{A - A'}_F
+\]
+\added{(here $\norm{C}_F = \big(\sum_{i,j} C_{ij}^2\big)^{1/2}$)}. (This holds under other norms as well, in addition to the
+Frobenius norm.)
+
+However, computing the SVD of $A$ takes $O(nd^2)$ time \added{(for
+$n \ge d$)}. To
+obtain faster algorithms, we relax the problem as we did for regression in
+\cref{chap:L01}. More specifically, our goal is to compute a rank-$k$ matrix
+$A'$ such that
+\[
+  \norm{A - A'}_F \le (1 + \eps) \norm{A - A_k}_F ,
+\]
+with high probability. This can be done in
+$O(\nnz(A) + (n + d) \poly(k/\eps))$ time, as shown in \cite{sarlos2006improved} and \cite{clarkson2017low}. This is
+a significant improvement, as even if $A$ is dense, $\nnz(A) = O(nd)$.
+
+\subsubsection{Low rank approximation with sketching}
+
+The idea is as follows. View the rows of $A$ as points in $\R^d$. In
+addition, let $S \in \R^{m \times n}$ be a sketching matrix with
+$m = \poly(k/\eps) \ll n$ rows (we are perfectly fine with $\poly(k/\eps)$
+terms in our running time). The rows of $SA$ are linear combinations of the
+rows of $A$, so the row span of $SA$ is a lower-dimensional subspace of the
+row span of $A$. From here, the algorithm proceeds as follows:
+\begin{enumerate}
+  \item Compute $SA$, which takes $O(\nnz(A))$ time if $S$ is a CountSketch
+    matrix. ($S$ can be any of the random matrices we considered earlier: a
+    $(k/\eps) \times n$ matrix of i.i.d.\ normal random variables,
+    the SRHT \added{with $\widetilde{O}(k/\eps)$ rows} \cite{sarlos2006improved}, or a CountSketch
+    matrix \added{with $\poly(k/\eps)$ rows} \cite{clarkson2017low}.)
+  \item Project the rows of $A$ onto the row span of $SA$.
+  \item Find a best rank-$k$ approximation of the projected rows (in other
+    words, find a $k$-dimensional subspace \added{inside the row span of $SA$
+} that approximates the projected rows of $A$).
+\end{enumerate}
+\Cref{L03:fig:lra-projection} illustrates the second step.
+
+\begin{figure}[ht]
+  \centering
+  \added{%
+  \begin{tikzpicture}[scale=1.0]
+    \draw (0,0) -- (6,0.4) -- (6.2,-3.1) -- (0.1,-3.6) -- cycle;
+    \node at (-0.7,-1.4) {$A$};
+    \coordinate (L1) at (-1.2,-4.2);
+    \coordinate (L2) at (7.4,0.6);
+    \draw (L1) -- (L2);
+    \node at (-1.3,-3.75) {$SA$};
+    \foreach \px/\py in {1.0/-1.2, 2.1/-0.9, 4.6/-0.4, 3.6/-2.5} {
+      \coordinate (P) at (\px,\py);
+      \fill (P) circle (2pt);
+      \draw[dotted, very thick, -{Latex[length=2mm]}]
+        (P) -- ($(L1)!(P)!(L2)$);
+    }
+  \end{tikzpicture}%
+  }
+  \caption[Low rank approximation by projecting onto the row span of
+  $SA$]{\added{The rows of $A$ (points) are projected onto the row span of
+  $SA$ (the line); then a best rank-$k$ approximation of the projected points
+  is found inside the row span of $SA$.}}
+  \label{L03:fig:lra-projection}
+\end{figure}
+
+To do this, we solve the optimization problem
+\begin{equation}
+  \label{L03:eq:lra-objective}
+  \min_{\text{rank-$k$ } X} \norm{XSA - A}_F^2 .
+\end{equation}
+Why is this a useful objective function, that is, why does the row span of
+$SA$ contain a good solution? Consider a different objective:
+\[
+  \min_X \norm{A_k X - A}_F .
+\]
+Clearly, this is minimized when $X$ is the identity\added{, since the
+columns of $A_k X$ lie in the column span of $U_k$, and projecting $A$ onto
+that span gives $U_k U_k^\top A = A_k$}. Now consider the sketched version of this
+objective, where $S$ is an affine embedding for $A_k$ and $A$ (for instance,
+a CountSketch matrix):
+\[
+  \argmin_X \norm{SA_k X - SA}_F .
+\]
+For all matrices $X$, $\norm{SA_k X - SA}_F = (1 \pm \eps)
+\norm{A_k X - A}_F$.
+
+We can solve the sketched objective using the normal equations, which give the
+minimizer $\hat{X} = (SA_k)^\dagger SA$. Why does this hold? The $i$-th
+column of $SA_k X$ is $SA_k X_{*,i}$, where $X_{*,i}$ is the $i$-th column of
+$X$. Therefore, we can independently choose
+$X_{*,i} = (SA_k)^\dagger (SA)_{*,i}$ for each $i$, where $(SA)_{*,i}$ is the
+$i$-th column of $SA$.
+
+Now, since $S$ is an affine embedding, this minimizer is an approximate
+solution to the objective $\norm{A_k X - A}_F^2$; that is,
+\begin{equation}
+  \label{L03:eq:lra-akx}
+  \norm{A_k (SA_k)^\dagger SA - A}_F \le (1 + \eps) \norm{A_k - A}_F .
+\end{equation}
+\added{To see this, note that
+\[
+  \norm{A_k \hat{X} - A}_F \le \frac{1}{1 - \eps} \norm{SA_k \hat{X} - SA}_F
+  \le \frac{1}{1 - \eps} \norm{SA_k - SA}_F \le \frac{1 + \eps}{1 - \eps}
+  \norm{A_k - A}_F ,
+\]
+where we used the affine embedding, then the optimality of $\hat{X}$
+(compared with $X = I$), then the affine embedding again. Since
+$\frac{1 + \eps}{1 - \eps} = 1 + O(\eps)$, replacing $\eps$ by a small
+constant multiple of itself gives \eqref{L03:eq:lra-akx}. We do the same in
+\eqref{L03:eq:lra-good} below.}
+
+This shows that our original objective \eqref{L03:eq:lra-objective} is a good
+one. Indeed, $A_k (SA_k)^\dagger SA$ is a matrix of rank at most $k$, and its
+rows are linear combinations of the rows of $SA$. Therefore,
+\begin{equation}
+  \label{L03:eq:lra-good}
+  \min_{\text{rank-$k$ } X} \norm{XSA - A}_F^2
+  \le \norm{A_k (SA_k)^\dagger SA - A}_F^2
+  \le (1 + \eps) \norm{A - A_k}_F^2 ,
+\end{equation}
+and it is useful to find solutions $X$ to our original objective.
+
+We now solve the original objective. \added{Let
+$P = (SA)^\dagger SA$, the orthogonal projection onto the row span of $SA$.
+The rows of $XSA - AP$ lie in the row span of $SA$, and the rows of
+$AP - A = -A(I - P)$ are orthogonal to it.} Using the normal equations (the
+Pythagorean theorem) gives
+\[
+  \norm{XSA - A}_F^2
+  = \norm{XSA - A(SA)^\dagger SA}_F^2 + \norm{A(SA)^\dagger SA - A}_F^2 ,
+\]
+meaning
+\[
+  \min_{\text{rank-$k$ } X} \norm{XSA - A}_F^2
+  = \norm{A(SA)^\dagger SA - A}_F^2
+  + \min_{\text{rank-$k$ } X} \norm{XSA - A(SA)^\dagger SA}_F^2 .
+\]
+Now we write $SA = U \Sigma V^\top$ in its \emph{thin} SVD form, meaning that
+we remove all zero singular values from $\Sigma$, and remove the
+corresponding columns of $U$ and of $V$. Say $\Sigma \in \R^{r' \times r'}$,
+where $r' = \rank(SA)$. The second term of the above objective becomes
+\[
+  \begin{aligned}
+    \min_{\text{rank-$k$ } X} \norm{XSA - A(SA)^\dagger SA}_F^2
+    &= \min_{\text{rank-$k$ } X} \norm{XU\Sigma - A(SA)^\dagger U\Sigma}_F^2 \\
+    &= \min_{\text{rank-$k$ } Y} \norm{Y - A(SA)^\dagger U\Sigma}_F^2 ,
+  \end{aligned}
+\]
+where the first equality is obtained by replacing $SA$ with its thin SVD: we
+can ignore $V^\top$ because its rows are orthonormal, so multiplying by
+$V^\top$ on the right does not change the singular values of the matrix inside
+the Frobenius norm, and the Frobenius norm is determined by the singular
+values. The second equality holds because we can go back and forth between
+$X$ and $Y = XU\Sigma \in \R^{n \times r'}$: if $\rank(X) \le k$ then
+$\rank(XU\Sigma) \le k$, and conversely every $Y \in \R^{n \times r'}$ with
+$\rank(Y) \le k$ equals $XU\Sigma$ for $X = Y \Sigma^{-1} U^\top$, which has
+rank at most $k$ (using $U^\top U = I$).
+
+To compute the optimal $Y$, it suffices to compute the SVD of
+$A(SA)^\dagger U\Sigma$ and discard all but the $k$ largest singular values.
+Even though we can compute the matrix $SA$ in $\nnz(A)$ time for a CountSketch
+matrix $S$, the matrix $(SA)^\dagger$ might be dense, which can make the
+computation of the matrix $A(SA)^\dagger U\Sigma$ very slow. In the next
+lecture (\cref{chap:L04}) we will see that we can use affine embeddings to
+solve this problem as well.

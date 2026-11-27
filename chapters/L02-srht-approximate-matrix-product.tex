@@ -1,0 +1,736 @@
+\section{The Subsampled Randomized Hadamard Transform and Approximate Matrix Product}
+\label{chap:L02}
+\chaptersource{Lecture~2, September 17, 2020, by David P.~Woodruff.
+Compiled from the scribe notes of Eric Chen (first half) and Tommy Jiang
+(second half), and from the lecture slides.}
+
+In \cref{chap:L01} we saw that an $m \times n$ matrix $S$ of i.i.d.\
+$\mathcal{N}(0, 1/m)$ random variables, with $m = O(d/\eps^2)$, is a subspace
+embedding: with high probability, $\norm{SAx}_2 = (1 \pm \eps) \norm{Ax}_2$ for
+all $x \in \R^d$. This reduces least squares regression on the $n \times d$
+matrix $A$ to a much smaller regression problem on $SA$. One issue with this
+approach is computing the product $SA$, which naively takes $O(mnd)$ time, that
+is, $O(nd^2)$ for constant $\eps$ (with fast matrix multiplication, $O(nd^{1.373})$
+time). In this lecture we see a sketching matrix,
+the Subsampled Randomized Hadamard Transform (SRHT), for which $SA$ can be
+computed in $O(nd \log n)$ time, and then CountSketch, for which $SA$ can be
+computed in $O(\nnz(A))$ time.
+
+\subsection{The Hadamard matrix}
+\label{L02:sec:hadamard}
+
+Throughout, $n = 2^q$ is a power of $2$. We index the rows and columns of an $n
+\times n$ matrix by $\{0, 1, \ldots, n - 1\}$, and identify an index $i$ with
+its binary representation $(i_0, i_1, \ldots, i_{q-1}) \in \{0, 1\}^q$, where
+$i_0$ is the most significant bit. For two indices $i, j$, let $\inner{i}{j} =
+\sum_{p=0}^{q-1} i_p j_p$ be the inner product of their binary strings, viewed as
+vectors.
+
+\begin{definition}[Hadamard matrix]
+  The (normalized) Hadamard matrix $H = H_n$ is the $n \times n$ matrix with
+  entries
+  \[
+    H_{ij} = \frac{1}{\sqrt{n}} (-1)^{\inner{i}{j}} .
+  \]
+\end{definition}
+
+So $H_{ij}$ is $\pm 1/\sqrt{n}$, and only the parity of $\inner{i}{j}$ matters:
+we can work mod $2$.
+
+\begin{claim}
+  \label{L02:clm:hadamard-orthogonal}
+  $H$ is orthogonal: $H^\top H = H H^\top = I_n$.
+\end{claim}
+
+\begin{proof}
+  First, the $i$-th row $H_{i,*}$ has norm $1$:
+  \[
+    \norm{H_{i,*}}_2^2 = \sum_{j=0}^{n-1} H_{ij}^2
+    = \sum_{j=0}^{n-1} \Bigl( \frac{1}{\sqrt{n}} (-1)^{\inner{i}{j}} \Bigr)^2
+    = \sum_{j=0}^{n-1} \frac{1}{n} = 1 .
+  \]
+  It remains to show that $\inner{H_{i,*}}{H_{i',*}} = 0$ for rows $i \neq i'$.
+  We have
+  \[
+    \inner{H_{i,*}}{H_{i',*}} = \sum_{j=0}^{n-1} H_{ij} H_{i'j}
+    = \sum_{j=0}^{n-1} \frac{1}{\sqrt{n}} (-1)^{\inner{i}{j}}
+      \frac{1}{\sqrt{n}} (-1)^{\inner{i'}{j}}
+    = \frac{1}{n} \sum_{j=0}^{n-1} (-1)^{\inner{i + i'}{j}},
+  \]
+  where $i + i'$ is the sum of the binary strings. Because $i \neq i'$, the
+  string $i + i'$ has an odd entry, say at position $p$. We construct a
+  bijection between the set of $j$ with $\inner{i + i'}{j}$ even and the set of
+  $j$ with $\inner{i + i'}{j}$ odd: given $j$, flip its $p$-th bit. This flips
+  the parity of $\inner{i + i'}{j}$, because $i + i'$ is odd in the $p$-th
+  entry. So the number of $j$ with $(-1)^{\inner{i + i'}{j}} = 1$ equals the
+  number of $j$ with $(-1)^{\inner{i + i'}{j}} = -1$, and $\sum_{j=0}^{n-1}
+  (-1)^{\inner{i + i'}{j}} = 0$.
+\end{proof}
+
+\begin{claim}
+  \label{L02:clm:hadamard-fast}
+  For $x \in \R^n$, the product $H_n x$ can be computed in $O(n \log n)$ time.
+\end{claim}
+
+\begin{proof}
+  Let $H_n' = \sqrt{n} H_n$, the matrix of signs $(-1)^{\inner{i}{j}}$. The key
+  fact is the recursive structure
+  \[
+    H_n' =
+    \begin{bmatrix}
+      H_{n/2}' & H_{n/2}' \\
+      H_{n/2}' & -H_{n/2}'
+    \end{bmatrix}.
+  \]
+  To see it, split according to the most significant bits $i_0$ and $j_0$, and
+  note that $\inner{i}{j} = i_0 j_0 + \sum_{p=1}^{q-1} i_p j_p$.
+  \begin{itemize}
+    \item If $i, j < n/2$, then $i$ and $j$ both have most significant bit $0$,
+      so $\inner{i}{j} = 0 \cdot 0 + \sum_{p=1}^{q-1} i_p j_p$, which is the
+      inner product of $i$ and $j$ as strings of length $q - 1$. Thus
+      $(H_n')_{ij} = (-1)^{\inner{i}{j}} = (H_{n/2}')_{ij}$.
+    \item If $i \ge n/2$ and $j < n/2$, then $\inner{i}{j} = 1 \cdot 0 +
+      \sum_{p=1}^{q-1} i_p j_p = \inner{i - n/2}{j}$, since removing the most
+      significant bit subtracts $2^{q-1} = n/2$. Thus $(H_n')_{ij} =
+      (-1)^{\inner{i - n/2}{j}} = (H_{n/2}')_{i - n/2, j}$.
+    \item If $j \ge n/2$ and $i < n/2$, the case is symmetric to the previous
+      one.
+    \item If $i, j \ge n/2$, then $\inner{i}{j} = 1 \cdot 1 + \sum_{p=1}^{q-1}
+      i_p j_p = \inner{i - n/2}{j - n/2} + 1$. Thus $(H_n')_{ij} =
+      (-1)^{\inner{i - n/2}{j - n/2} + 1} = -(H_{n/2}')_{i - n/2, j - n/2}$.
+  \end{itemize}
+  To compute $H_n x$, we compute $H_n' x$ and then scale by $1/\sqrt{n}$. To
+  compute $H_n' x$, split $x$ into its top $n/2$ entries $x'$ and its bottom
+  $n/2$ entries $x''$:
+  \[
+    H_n' x =
+    \begin{bmatrix}
+      H_{n/2}' & H_{n/2}' \\
+      H_{n/2}' & -H_{n/2}'
+    \end{bmatrix}
+    \begin{bmatrix} x' \\ x'' \end{bmatrix}
+    =
+    \begin{bmatrix}
+      H_{n/2}' x' + H_{n/2}' x'' \\
+      H_{n/2}' x' - H_{n/2}' x''
+    \end{bmatrix}.
+  \]
+  So we only need to compute $H_{n/2}' x'$ and $H_{n/2}' x''$ and combine the
+  results in $O(n)$ time. The running time satisfies $T(n) = 2 T(n/2) + O(n)$,
+  so $T(n) = O(n \log n)$.
+\end{proof}
+
+\added{We needed the labels $0, \ldots, n - 1$ only for the binary
+representations in this section. From now on we use only that $H$ is
+orthogonal, that $H_{ij} = \pm 1/\sqrt{n}$, and \cref{L02:clm:hadamard-fast},
+and we index coordinates by $[n]$ as usual.}
+
+\subsection{The Subsampled Randomized Hadamard Transform}
+\label{L02:sec:srht}
+
+\begin{definition}[Subsampled Randomized Hadamard Transform]
+  \label{L02:def:srht}
+  The SRHT is the random matrix $S = PHD \in \R^{m \times n}$, where
+  \begin{itemize}
+    \item $D$ is an $n \times n$ diagonal matrix whose diagonal entries are
+      i.i.d.\ $\mathrm{Unif}\{-1, 1\}$, that is, each is $+1$ or $-1$ with
+      probability $1/2$, independently;
+    \item $H$ is the $n \times n$ normalized Hadamard matrix; and
+    \item $P$ is an $m \times n$ matrix that samples $m$ rows of $HD$ uniformly
+      at random, with replacement, and rescales them: if the $i$-th row of $HD$
+      is the $j$-th sample, then $P_{ji} = \sqrt{n/m}$ is the only nonzero
+      entry of row $j$ of $P$.
+  \end{itemize}
+\end{definition}
+
+\begin{claim}
+  \label{L02:clm:srht-time}
+  $SA$ can be computed in $O(nd \log n)$ time, and $Sb$ in $O(n \log n)$ time.
+\end{claim}
+
+\begin{proof}
+  For a column $A_{*,j}$ of $A$, we can compute $DA_{*,j}$ in $O(n)$ time,
+  because $D$ is diagonal, and then $HDA_{*,j}$ in $O(n \log n)$ time by
+  \cref{L02:clm:hadamard-fast}. Since $A$ has $d$ columns, $HDA$ takes $O(nd
+  \log n)$ time. Applying $P$ just selects and rescales $m$ rows of $HDA$, in
+  $O(md)$ time. So $SA$ takes $O(nd \log n)$ time, and similarly $Sb$ takes
+  $O(n \log n)$ time.
+\end{proof}
+
+So the SRHT saves time over the Gaussian sketch. It remains to show that it is
+a subspace embedding.
+
+\subsection{The flattening lemma}
+\label{L02:sec:flattening}
+
+As in \cref{chap:L01}, we can assume that $A$ has orthonormal columns, and it
+suffices to show that with high probability,
+\begin{equation}
+  \label{L02:eq:goal}
+  \norm{SAx}_2^2 = \norm{PHDAx}_2^2 = 1 \pm \eps
+  \quad\text{for all } x \in \R^d \text{ with } \norm{x}_2 = 1 .
+\end{equation}
+Since $H$ is orthogonal and $D$ is diagonal with entries $\pm 1$, $HD$ is also
+orthogonal (a rotation). Therefore
+\[
+  \norm{HDAx}_2^2 = \norm{Ax}_2^2 = 1
+\]
+for every unit vector $x$. From now on we write $y = Ax$.
+
+The next lemma says that, with good probability, the vector $HDy$ is ``flat'':
+none of its entries is much larger than the others.
+
+\begin{lemma}[Flattening lemma]
+  \label{L02:lem:flattening}
+  There is a constant $C > 0$ such that for every fixed unit vector $y \in
+  \R^n$,
+  \[
+    \Pr\biggl[ \norm{HDy}_\infty > C \sqrt{\frac{\log(nd/\delta)}{n}} \biggr]
+    \le \frac{\delta}{2d} .
+  \]
+\end{lemma}
+
+This is close to the best we can hope for: since $\norm{HDy}_2 = 1$, the
+smallest possible value of $\norm{HDy}_\infty$ is $1/\sqrt{n}$, and the lemma
+matches it up to the factor $C \sqrt{\log(nd/\delta)}$. Intuitively, the lemma
+is useful because the norm of a flat vector can be estimated from a few sampled
+entries, which is exactly what $P$ does. So $HD$ flattens the vector, which
+makes the subsampling by $P$ accurate.
+
+The proof uses the following concentration inequality.
+
+\begin{theorem}[Azuma--Hoeffding]
+  \label{L02:thm:hoeffding}
+  Let $Z_1, Z_2, \ldots$ be independent zero-mean random variables with
+  $\abs{Z_j} \le \beta_j$ with probability $1$. Then for every $t > 0$,
+  \[
+    \Pr\Bigl[ \abs[\Big]{\sum_j Z_j} > t \Bigr]
+    \le 2 \exp\Bigl( -\frac{t^2}{2 \sum_j \beta_j^2} \Bigr).
+  \]
+\end{theorem}
+
+\begin{proof}[Proof of \cref{L02:lem:flattening}]
+  We show that for each fixed coordinate $i$,
+  \begin{equation}
+    \label{L02:eq:flat-coordinate}
+    \Pr\biggl[ \abs{(HDy)_i} > C \sqrt{\frac{\log(nd/\delta)}{n}} \biggr]
+    \le \frac{\delta}{2nd},
+  \end{equation}
+  and then apply a union bound over the $n$ coordinates. We can write
+  \[
+    (HDy)_i = \sum_{j=1}^n H_{ij} D_{jj} y_j .
+  \]
+  Each term $Z_j = H_{ij} D_{jj} y_j$ is a random variable with mean $0$: the
+  only randomness is in $D_{jj}$, which is $1$ with probability $1/2$ and $-1$
+  with probability $1/2$. The terms are independent, because the diagonal
+  entries of $D$ are independent. Finally, $\abs{Z_j} \le \abs{y_j} /
+  \sqrt{n}$, because $D_{jj} = \pm 1$ and $H_{ij} = \pm 1/\sqrt{n}$.
+
+  So we can apply \cref{L02:thm:hoeffding} with $\beta_j = \abs{y_j} /
+  \sqrt{n}$ and $t = C \sqrt{\log(nd/\delta) / n}$. Here $\sum_j \beta_j^2 =
+  \frac{1}{n} \sum_{j=1}^n y_j^2 = \frac{1}{n}$, because $y$ is a unit vector.
+  Thus
+  \[
+    \Pr\biggl[ \abs[\Big]{\sum_{j=1}^n H_{ij} D_{jj} y_j}
+      > C \sqrt{\frac{\log(nd/\delta)}{n}} \biggr]
+    \le 2 \exp\Bigl( -\frac{t^2}{2 \sum_j \beta_j^2} \Bigr)
+    = 2 \exp\Bigl( -\frac{C^2}{2} \log\frac{nd}{\delta} \Bigr)
+    \le 2 \Bigl( \frac{\delta}{nd} \Bigr)^{C^2/2} ,
+  \]
+  using $\log z \ge \ln z$ for $z \ge 1$. Choosing $C$ to be a large enough
+  constant makes this at most $\delta/(2nd)$ \added{($C = 2$ suffices when $nd
+  \ge 4$, since then $2(\delta/(nd))^2 \le \delta/(2nd)$)}, which proves
+  \eqref{L02:eq:flat-coordinate}. By a union bound, the probability that some
+  coordinate of $HDy$ has absolute value more than $C \sqrt{\log(nd/\delta) /
+  n}$ is at most $n \cdot \frac{\delta}{2nd} = \frac{\delta}{2d}$.
+\end{proof}
+
+We use the flattening lemma to bound the norms of the rows of $HDA$. Recall
+that $A$ has orthonormal columns. Since $HD$ is orthogonal, and orthogonal
+matrices preserve inner products, the columns of $HDA$ are orthonormal as well.
+
+\begin{corollary}
+  \label{L02:cor:row-norms}
+  With probability at least $1 - \delta/2$, for all $j \in [n]$,
+  \[
+    \norm{(HDA)_{j,*}}_2 \le C \sqrt{\frac{d \log(nd/\delta)}{n}} .
+  \]
+\end{corollary}
+
+\begin{proof}
+  Fix $i \in [d]$ and apply \cref{L02:lem:flattening} to the unit vector $y =
+  Ae_i$: with probability at least $1 - \frac{\delta}{2d}$,
+  \[
+    \norm{HDAe_i}_\infty \le C \sqrt{\frac{\log(nd/\delta)}{n}},
+  \]
+  that is, all entries in the $i$-th column of $HDA$ have absolute value at most
+  $C \sqrt{\log(nd/\delta) / n}$. By a union bound over the $d$ columns, with
+  probability at least $1 - \frac{\delta}{2}$ all entries of $HDA$ have
+  absolute value at most $C \sqrt{\log(nd/\delta) / n}$. In that case, for
+  every $j \in [n]$,
+  \[
+    \norm{(HDA)_{j,*}}_2 = \sqrt{\sum_{i=1}^d (HDA)_{ji}^2}
+    \le C \sqrt{\frac{\log(nd/\delta)}{n}} \cdot \sqrt{d} . \qedhere
+  \]
+\end{proof}
+
+This upper bound on the norm of every row of $HDA$ is what we need to
+prove~\eqref{L02:eq:goal}. \added{(The bound can be optimized further.)} From now on we condition on the event of
+\cref{L02:cor:row-norms}, which has probability at least $1 - \delta/2$.
+
+\subsection{The matrix Chernoff bound}
+\label{L02:sec:matrix-chernoff}
+
+\begin{theorem}[Matrix Chernoff bound]
+  \label{L02:thm:matrix-chernoff}
+  Let $X_1, \ldots, X_m$ be independent copies of a symmetric random matrix $X
+  \in \R^{d \times d}$ with $\E[X] = 0$, $\norm{X}_2 \le \gamma$ with
+  probability $1$, and $\norm{\E[X^\top X]}_2 \le \sigma^2$. Let $W =
+  \frac{1}{m} \sum_{i \in [m]} X_i$. For any $\eps > 0$,
+  \[
+    \Pr\bigl[ \norm{W}_2 > \eps \bigr]
+    \le 2d \cdot \exp\Bigl( -\frac{m \eps^2}{2\sigma^2 + 2\gamma \eps / 3}
+    \Bigr) .
+  \]
+  Here $\norm{W}_2 = \sup_{x \neq 0} \norm{Wx}_2 / \norm{x}_2$ is the spectral
+  norm.
+\end{theorem}
+
+\added{Note that the denominator of the exponent is
+$2\sigma^2 + 2\gamma\eps/3$, not $\sigma^2 + \gamma\eps/3$. The factor $2$ is
+needed, and it changes the number of samples below only by a constant factor.
+We use the same form in \cref{chap:L04}.}
+
+To apply the matrix Chernoff bound, we define the random matrix $X$. Let $V =
+HDA$, and recall that $V$ has orthonormal columns. For $j \in [n]$ let $v_j =
+(V_{j,*})^\top \in \R^d$ be the $j$-th row of $V$, written as a column vector.
+The sampling matrix $P$ of the SRHT samples $m$ rows uniformly and with
+replacement, scaling each sampled row by $\sqrt{n/m}$: if row $j$ is the $i$-th
+sample, then $P_{ij} = \sqrt{n/m}$. Let $Y_i \in \R^d$ be the $i$-th sampled row
+of $V$ (as a column vector), so $Y_i = v_j$ with probability $1/n$ for each $j
+\in [n]$, and let
+\[
+  X_i = I_d - n Y_i Y_i^\top .
+\]
+Each $X_i$ is symmetric, since $I_d$ and the outer product $Y_i Y_i^\top$ are
+symmetric. The rows $Y_i$ are sampled uniformly with replacement, so they are
+independent, and hence the $X_i$ are independent copies of a random matrix $X$.
+\added{The sampling in $P$ is independent of $D$, so this remains true after we
+condition on the event of \cref{L02:cor:row-norms}, which depends only on $D$.}
+
+\begin{claim}
+  \label{L02:clm:mean-zero}
+  $\E[X_i] = 0$.
+\end{claim}
+
+\begin{proof}
+  Since $Y_i$ is a uniformly random row of $V$,
+  \[
+    \E\bigl[ Y_i Y_i^\top \bigr] = \sum_{j=1}^n \frac{1}{n} v_j v_j^\top
+    = \frac{1}{n} V^\top V = \frac{1}{n} I_d ,
+  \]
+  because $V$ has orthonormal columns. Therefore
+  \[
+    \E[X_i] = I_d - n \E\bigl[ Y_i Y_i^\top \bigr]
+    = I_d - n \cdot \frac{1}{n} I_d = 0 . \qedhere
+  \]
+\end{proof}
+
+\begin{claim}
+  \label{L02:clm:outer-norm}
+  $\norm{n Y_i Y_i^\top}_2 \le n \cdot \max_{j \in [n]} \norm{v_j}_2^2$.
+\end{claim}
+
+\begin{proof}
+  We can write
+  \[
+    n Y_i Y_i^\top = \frac{Y_i}{\norm{Y_i}_2} \cdot n \norm{Y_i}_2^2 \cdot
+    \frac{Y_i^\top}{\norm{Y_i}_2} ,
+  \]
+  a rank-one matrix whose only nonzero eigenvalue is $n \norm{Y_i}_2^2$, so
+  $\norm{n Y_i Y_i^\top}_2 = n \norm{Y_i}_2^2$. Since $Y_i = v_j$ for some $j
+  \in [n]$, $\norm{Y_i}_2 \le \max_j \norm{v_j}_2$.
+\end{proof}
+
+\begin{claim}
+  \label{L02:clm:gamma}
+  $\norm{X_i}_2 \le \gamma$ for $\gamma = \Theta(d \log(nd/\delta))$.
+\end{claim}
+
+\begin{proof}
+  By the triangle inequality for the operator norm,
+  \cref{L02:clm:outer-norm}, and \cref{L02:cor:row-norms},
+  \begin{align*}
+    \norm{X_i}_2 = \norm{I_d - n Y_i Y_i^\top}_2
+    &\le \norm{I_d}_2 + \norm{n Y_i Y_i^\top}_2
+    \le \norm{I_d}_2 + n \cdot \max_j \norm{v_j}_2^2 \\
+    &\le 1 + n \cdot \Bigl( C \sqrt{d \log(nd/\delta) / n} \Bigr)^2
+    = 1 + C^2 d \log(nd/\delta)
+    = \Theta(d \log(nd/\delta)) . \qedhere
+  \end{align*}
+\end{proof}
+
+To bound $\norm{\E[X^\top X]}_2$ we use the Loewner order: for symmetric
+matrices $A, B$, $A \preceq B$ means that $B - A$ is positive semidefinite,
+that is, $x^\top A x \le x^\top B x$ for all vectors $x$.
+
+\begin{fact}
+  \label{L02:fact:loewner-norm}
+  If $A$ and $B$ are positive semidefinite and $A \preceq B$, then $\norm{A}_2
+  \le \norm{B}_2$.
+\end{fact}
+
+\added{This is because, for a positive semidefinite matrix,
+$\norm{A}_2 = \max_{\norm{x}_2 = 1} x^\top A x$, and $x^\top A x \le x^\top B x$
+for every $x$.}
+
+\begin{claim}
+  \label{L02:clm:sigma}
+  $\norm{\E[X^\top X]}_2 \le \sigma^2$ for $\sigma^2 = O(d \log(nd/\delta))$.
+\end{claim}
+
+\begin{proof}
+  We first compute $\E[X^\top X]$. Each $X_i$ is symmetric, so
+  \begin{align*}
+    \E[X^\top X] = \E[X_i X_i]
+    &= \E\bigl[ (I_d - n Y_i Y_i^\top)^2 \bigr]
+    = \E\bigl[ I_d - 2n Y_i Y_i^\top + n^2 Y_i Y_i^\top Y_i Y_i^\top \bigr] \\
+    &= I_d - 2n \E\bigl[ Y_i Y_i^\top \bigr]
+      + n^2 \E\bigl[ Y_i Y_i^\top Y_i Y_i^\top \bigr] .
+  \end{align*}
+  We computed $\E[Y_i Y_i^\top] = \frac{1}{n} I_d$ in
+  \cref{L02:clm:mean-zero}. Since $v_j^\top v_j = \norm{v_j}_2^2$,
+  \[
+    \E\bigl[ Y_i Y_i^\top Y_i Y_i^\top \bigr]
+    = \sum_{j=1}^n \frac{1}{n} v_j (v_j^\top v_j) v_j^\top
+    = \frac{1}{n} \sum_{j=1}^n \norm{v_j}_2^2 \, v_j v_j^\top .
+  \]
+  Therefore
+  \begin{equation}
+    \label{L02:eq:second-moment}
+    \E\bigl[ X^\top X + I_d \bigr]
+    = 2 I_d - 2n \cdot \frac{1}{n} I_d
+      + n^2 \cdot \frac{1}{n} \sum_{j=1}^n \norm{v_j}_2^2 \, v_j v_j^\top
+    = n \sum_{j=1}^n \norm{v_j}_2^2 \, v_j v_j^\top .
+  \end{equation}
+  Now define
+  \[
+    Z = n \sum_{j=1}^n v_j v_j^\top \cdot C^2 \log\Bigl( \frac{nd}{\delta}
+    \Bigr) \cdot \frac{d}{n}
+    = C^2 d \log\Bigl( \frac{nd}{\delta} \Bigr) \sum_{j=1}^n v_j v_j^\top
+    = C^2 d \log\Bigl( \frac{nd}{\delta} \Bigr) I_d ,
+  \]
+  using $\sum_j v_j v_j^\top = V^\top V = I_d$. In particular
+  $\norm{Z}_2 = C^2 d \log(nd/\delta)$.
+
+  Both $\E[X^\top X + I_d]$ and $Z$ are real symmetric matrices with
+  non-negative eigenvalues. We claim that $\E[X^\top X + I_d] \preceq Z$. For
+  every vector $y \in \R^d$, by~\eqref{L02:eq:second-moment},
+  \[
+    y^\top \E\bigl[ X^\top X + I_d \bigr] y
+    = n \sum_{j=1}^n \norm{v_j}_2^2 \, y^\top v_j v_j^\top y
+    = n \sum_{j=1}^n \inner{v_j}{y}^2 \norm{v_j}_2^2 ,
+  \]
+  while
+  \[
+    y^\top Z y = n \sum_{j=1}^n y^\top v_j v_j^\top y \cdot
+      C^2 \log\Bigl( \frac{nd}{\delta} \Bigr) \cdot \frac{d}{n}
+    = n \sum_{j=1}^n \inner{v_j}{y}^2 \cdot
+      C^2 \log\Bigl( \frac{nd}{\delta} \Bigr) \cdot \frac{d}{n} .
+  \]
+  Since $v_j$ is the $j$-th row of $V = HDA$, \cref{L02:cor:row-norms} gives
+  \[
+    \norm{v_j}_2 \le C \frac{\sqrt{d \log(nd/\delta)}}{\sqrt{n}},
+    \quad\text{so}\quad
+    \norm{v_j}_2^2 \le C^2 \log\Bigl( \frac{nd}{\delta} \Bigr) \cdot
+    \frac{d}{n} ,
+  \]
+  and comparing the two sums term by term, $y^\top \E[X^\top X + I_d] y \le
+  y^\top Z y$.
+
+  By \cref{L02:fact:loewner-norm}, $\norm{\E[X^\top X + I_d]}_2 \le \norm{Z}_2
+  = C^2 d \log(nd/\delta)$. Finally, by the triangle inequality,
+  \begin{align*}
+    \norm{\E[X^\top X]}_2 = \norm{\E[X^\top X] + I_d - I_d}_2
+    &\le \norm{\E[X^\top X] + I_d}_2 + \norm{I_d}_2
+    = \norm{\E[X^\top X + I_d]}_2 + 1 \\
+    &\le C^2 d \log\Bigl( \frac{nd}{\delta} \Bigr) + 1
+    = O\Bigl( d \log \frac{nd}{\delta} \Bigr) . \qedhere
+  \end{align*}
+\end{proof}
+
+Now we apply the matrix Chernoff bound. The matrix $W$ is
+\[
+  W = \frac{1}{m} \sum_{i \in [m]} X_i
+  = \frac{1}{m} \sum_{i \in [m]} \bigl( I_d - n Y_i Y_i^\top \bigr)
+  = \frac{1}{m} \Bigl( m I_d - n \sum_{i \in [m]} Y_i Y_i^\top \Bigr)
+  = I_d - \sum_{i \in [m]} \Bigl( \sqrt{\frac{n}{m}} \, Y_i \Bigr)
+    \Bigl( \sqrt{\frac{n}{m}} \, Y_i \Bigr)^\top .
+\]
+Here $Y_i$ is the $i$-th sampled row of $V = HDA$, and $\sqrt{n/m}$ is exactly
+the scaling factor in $P$, so $\sqrt{n/m} \, Y_i^\top$ is the $i$-th row of
+the sketch $PHDA$. Thus
+\[
+  W = I_d - (PHDA)^\top (PHDA) .
+\]
+By \cref{L02:thm:matrix-chernoff}, with $\gamma = \Theta(d \log(nd/\delta))$
+and $\sigma^2 = O(d \log(nd/\delta))$, for $\eps \le 1$ the denominator
+$2\sigma^2 + 2\gamma \eps / 3$ is $O(d \log(nd/\delta))$, so
+\[
+  \Pr\bigl[ \norm{I_d - (PHDA)^\top (PHDA)}_2 > \eps \bigr]
+  \le 2d \cdot \exp\Bigl( -\frac{m \eps^2}{2\sigma^2 + 2\gamma \eps / 3} \Bigr)
+  \le 2d \cdot \exp\Bigl( -\frac{m \eps^2}{O(d \log(nd/\delta))} \Bigr) .
+\]
+Setting $m = c \, d \log(nd/\delta) \log(d/\delta) / \eps^2$ for a large enough
+constant $c$ makes this probability less than $\delta/2$.
+
+\subsection{Wrapping up the SRHT}
+\label{L02:sec:srht-wrapup}
+
+We have shown, using the matrix Chernoff bound, that with $m = \Theta(\eps^{-2}
+d \log(nd/\delta) \log(d/\delta))$ samples, $\norm{I_d - (PHDA)^\top
+(PHDA)}_2 < \eps$ with probability at least $1 - \delta/2$, conditioned on the
+event of \cref{L02:cor:row-norms}. \added{Since that event fails with
+probability at most $\delta/2$, a union bound shows that $\norm{I_d -
+(PHDA)^\top (PHDA)}_2 < \eps$ with probability at least $1 - \delta$
+overall.} For every unit vector $x$, multiplying $I_d - (PHDA)^\top (PHDA)$ by
+$x^\top$ on the left and by $x$ on the right gives
+\[
+  \abs[\big]{1 - \norm{PHDAx}_2^2}
+  = \abs[\big]{x^\top x - x^\top (PHDA)^\top (PHDA) x} < \eps ,
+\]
+so $\norm{PHDAx}_2^2 \in 1 \pm \eps$ for all unit vectors $x$. This proves that
+the SRHT is a subspace embedding. As in \cref{chap:L01}, we can then solve the
+regression problem by applying the sketch to the column span of $A$ adjoined
+with $b$.
+
+Computing $Sb$ takes $O(n \log n)$ time and computing $SA$ takes $O(nd \log
+n)$ time; solving the sketched least squares problem then takes $\poly(d
+\log(n) / \eps)$ time. The total time is $O(nd \log n) + \poly(d \log(n) /
+\eps)$, which is nearly optimal in the matrix dimensions when $n \gg d$.
+
+\subsection{CountSketch}
+\label{L02:sec:countsketch}
+
+With the SRHT we have a nearly optimal running time for least squares
+regression on dense matrices $A$. A natural follow-up question is whether we
+can do better when $A$ is sparse. \added{CountSketch as a subspace embedding is
+due to \cite{clarkson2017low,meng2013low,nelson2013osnap}. The simple proof below is due to \cite{nguyen2013personal}, and the matrix
+product result is due to \cite{kane2014sparser}.}
+
+\begin{definition}[CountSketch]
+  \label{L02:def:countsketch}
+  A CountSketch matrix is an $m \times n$ matrix $S$, with $m = O(d^2/\eps^2)$,
+  that has a single randomly chosen nonzero entry in each column.
+  \added{That is, $S_{h(i), i} = \sigma(i)$ for each $i \in [n]$, and all other
+  entries are $0$, where $h\colon [n] \to [m]$ is a random hash function and
+  $\sigma\colon [n] \to \{-1, 1\}$ gives random signs. In the analysis, $h$ is
+  pairwise independent and $\sigma$ is $4$-wise independent (see
+  \cref{chap:L03}).}
+\end{definition}
+
+\begin{figure}[ht]
+  \[
+    \begin{bmatrix}
+      0 & 0 & 1 & 0 & 0 & 1 & 0 & 0 \\
+      1 & 0 & 0 & 0 & 0 & 0 & 0 & 0 \\
+      0 & 0 & 0 & -1 & 1 & 0 & -1 & 0 \\
+      0 & -1 & 0 & 0 & 0 & 0 & 0 & 1
+    \end{bmatrix}
+  \]
+  \caption{An example of a $4 \times 8$ CountSketch matrix.}
+  \label{L02:fig:countsketch}
+\end{figure}
+
+\begin{claim}
+  \label{L02:clm:nnz-time}
+  $SA$ can be computed in $O(\nnz(A))$ time, where $\nnz(A)$ is the number of
+  nonzero entries of $A$.
+\end{claim}
+
+A simple algorithm uses a sparse representation of $A$ (for example, a list of
+the nonzero entries of $A$ with their positions), and iterates over the nonzero
+entries of $A$: the entry $A_{ij}$ contributes $S_{h(i), i} A_{ij}$ to the entry
+$(h(i), j)$ of $SA$. Since each column of $S$ has only one nonzero entry, this
+takes constant time per nonzero entry of $A$, for a total of $O(\nnz(A))$ time.
+
+\subsubsection{CountSketch is a subspace embedding}
+
+As in our previous proofs of subspace embeddings, we can assume that the
+columns of $A$ are orthonormal, and it suffices to show that $\norm{SAx}_2 = 1
+\pm \eps$ for all unit vectors $x$. For regression, we then apply $S$ to the
+matrix $[A, b]$, with $b$ adjoined to the columns of $A$. Let $m = 6d^2 /
+(\delta \eps^2)$, so that $SA$ is a $6d^2 / (\delta \eps^2) \times d$ matrix.
+
+\begin{claim}
+  \label{L02:clm:frobenius-suffices}
+  If $A$ has orthonormal columns and $\norm{A^\top S^\top S A - I}_F \le \eps$,
+  then $\norm{SAx}_2 = 1 \pm O(\eps)$ for all unit vectors $x$.
+\end{claim}
+
+\begin{proof}
+  Since $\norm{A^\top S^\top S A - I}_2 \le \norm{A^\top S^\top S A - I}_F \le
+  \eps$, for every unit vector $x$,
+  \[
+    \abs{x^\top A^\top S^\top S A x - x^\top x} \le \eps,
+    \quad\text{that is,}\quad
+    \abs[\big]{\norm{SAx}_2^2 - 1} \le \eps .
+  \]
+  So $\norm{SAx}_2^2 = 1 \pm \eps$, and hence $\norm{SAx}_2 = 1 \pm O(\eps)$.
+\end{proof}
+
+\begin{lemma}[Matrix product result]
+  \label{L02:lem:matrix-product}
+  Let $S$ be an $m \times n$ CountSketch matrix. For any fixed matrices $A$ and
+  $B$ with $n$ rows,
+  \[
+    \Pr\Bigl[ \norm{A^\top S^\top S B - A^\top B}_F^2
+      \le \frac{6}{\delta m} \norm{A}_F^2 \norm{B}_F^2 \Bigr] \ge 1 - \delta .
+  \]
+\end{lemma}
+
+We use the matrix product result now, and prove it later (in
+\cref{chap:L03}). \added{Note that the proof there gives the constant $18$ in place
+of $6$. This changes $m$ below only by a constant factor, to
+$m = 18d^2/(\delta\eps^2)$ instead of $6d^2/(\delta\eps^2)$.} Apply it with $B = A$, where $A$
+has orthonormal columns.
+Each column of $A$ has norm $1$, so the squared Frobenius norm of $A$ is the
+number of columns, $\norm{A}_F^2 = d$; also $A^\top A = I$. With $m = 6d^2 /
+(\delta \eps^2)$,
+\begin{align*}
+  \Pr\Bigl[ \norm{A^\top S^\top S A - I}_F^2
+    \le \frac{6}{\delta \cdot 6d^2 / (\delta \eps^2)} \cdot d \cdot d \Bigr]
+  &= \Pr\bigl[ \norm{A^\top S^\top S A - I}_F^2 \le \eps^2 \bigr] \\
+  &= \Pr\bigl[ \norm{A^\top S^\top S A - I}_F \le \eps \bigr]
+  \ge 1 - \delta .
+\end{align*}
+So, by \cref{L02:clm:frobenius-suffices}, $S$ is a subspace embedding with
+probability at least $1 - \delta$.
+
+\subsubsection{Toward the matrix product result}
+
+It remains to prove \cref{L02:lem:matrix-product} for CountSketch. The proof
+goes through the following property of a distribution on sketching matrices.
+
+\begin{definition}[JL moment property]
+  \label{L02:def:jl-moment}
+  A distribution on matrices $S \in \R^{m \times n}$ has the $(\eps, \delta,
+  \ell)$-JL moment property if for all $x \in \R^n$ with $\norm{x}_2 = 1$,
+  \[
+    \E_S\Bigl[ \abs[\big]{\norm{Sx}_2^2 - 1}^\ell \Bigr]
+    \le \eps^\ell \cdot \delta .
+  \]
+\end{definition}
+
+The plan is to show first that the JL moment property implies a matrix product
+result, and then that CountSketch has the JL moment property. Both steps are
+carried out in \cref{chap:L03}; the first is the following theorem.
+
+\begin{theorem}[From vectors to matrices]
+  \label{L02:thm:vectors-to-matrices}
+  For $\eps, \delta \in (0, 1/2)$, let $\mathcal{D}$ be a distribution on
+  matrices $S$ with $m$ rows and $n$ columns that has the $(\eps, \delta,
+  \ell)$-JL moment property for some $\ell \ge 2$. Then for matrices $A, B$
+  with $n$ rows,
+  \[
+    \Pr_S\Bigl[ \norm{A^\top S^\top S B - A^\top B}_F
+      \ge 3 \eps \norm{A}_F \norm{B}_F \Bigr] \le \delta .
+  \]
+\end{theorem}
+
+The proof of \cref{L02:thm:vectors-to-matrices} uses a norm on random
+variables. For a random scalar $X$ and $p \ge 1$, define
+\[
+  \norm{X}_p = \bigl( \E\bigl[ \abs{X}^p \bigr] \bigr)^{1/p} .
+\]
+\added{We will also apply it to $X = \norm{T}_F$ for a random matrix $T$,
+writing $\norm[\big]{\norm{T}_F}_p = (\E[\norm{T}_F^p])^{1/p}$.} This is a norm for $p \ge 1$; the triangle inequality is
+Minkowski's inequality, which we prove now.
+
+\begin{lemma}[Minkowski's inequality]
+  \label{L02:lem:minkowski}
+  For random variables $X$ and $Y$ and $p \ge 1$,
+  \[
+    \norm{X + Y}_p \le \norm{X}_p + \norm{Y}_p .
+  \]
+\end{lemma}
+
+We will use H\"older's inequality.
+
+\begin{theorem}[H\"older's inequality]
+  \label{L02:thm:holder}
+  For vectors $u, v$ and $p, q > 1$ with $\frac{1}{p} + \frac{1}{q} = 1$,
+  \[
+    \inner{u}{v} \le \norm{u}_p \norm{v}_q
+    = \Bigl( \sum_i \abs{u_i}^p \Bigr)^{1/p}
+      \Bigl( \sum_i \abs{v_i}^q \Bigr)^{1/q} .
+  \]
+  \added{More generally, for functions $f, g$ and a measure $\mu$,
+  \[
+    \int \abs{fg} \, d\mu \le \Bigl( \int \abs{f}^p \, d\mu \Bigr)^{1/p}
+      \Bigl( \int \abs{g}^q \, d\mu \Bigr)^{1/q} .
+  \]
+  We use this form below, for random variables and their joint
+  distribution.}
+\end{theorem}
+
+\begin{proof}[Proof of \cref{L02:lem:minkowski}]
+  Suppose that $\norm{X}_p$ and $\norm{Y}_p$ are finite. We first show that
+  $\norm{X + Y}_p$ is finite. The function $f(x) = \abs{x}^p$ is convex for $p
+  \ge 1$, so $f(\frac{x + y}{2}) \le \frac{1}{2} f(x) + \frac{1}{2} f(y)$, and
+  for any fixed $x$ and $y$,
+  \[
+    \abs[\Big]{\frac{1}{2} x + \frac{1}{2} y}^p
+    \le \Bigl( \frac{1}{2} \abs{x} + \frac{1}{2} \abs{y} \Bigr)^p
+    \le \frac{1}{2} \abs{x}^p + \frac{1}{2} \abs{y}^p .
+  \]
+  Multiplying by $2^p$,
+  \[
+    \abs{x + y}^p \le 2^{p-1} \bigl( \abs{x}^p + \abs{y}^p \bigr).
+  \]
+  So $\E[\abs{X + Y}^p] \le 2^{p-1} (\E[\abs{X}^p] + \E[\abs{Y}^p])$ is finite,
+  and since $\norm{X + Y}_p^p = \E[\abs{X + Y}^p]$, $\norm{X + Y}_p$ is finite.
+
+  \added{For $p = 1$, the inequality is the triangle inequality
+  $\abs{x + y} \le \abs{x} + \abs{y}$, integrated, so we can assume $p > 1$.
+  Let $\mu$ be the joint distribution of $(X, Y)$, and write $x, y$ for the
+  values of $X, Y$.} Now
+  \begin{align*}
+    \norm{X + Y}_p^p &= \int \abs{x + y}^p \, d\mu
+    = \int \abs{x + y} \cdot \abs{x + y}^{p-1} \, d\mu \\
+    &\le \int \bigl( \abs{x} + \abs{y} \bigr) \abs{x + y}^{p-1} \, d\mu
+    = \int \abs{x} \abs{x + y}^{p-1} \, d\mu
+      + \int \abs{y} \abs{x + y}^{p-1} \, d\mu .
+  \end{align*}
+  Applying H\"older's inequality with exponents $p$ for the first factor and
+  $\frac{p}{p-1}$ for the second,
+  \begin{align*}
+    \int \abs{x} \abs{x + y}^{p-1} \, d\mu
+    &\le \Bigl( \int \abs{x}^p \, d\mu \Bigr)^{1/p}
+      \Bigl( \int \bigl( \abs{x + y}^{p-1} \bigr)^{\frac{p}{p-1}} \, d\mu
+      \Bigr)^{(p-1)/p}, \\
+    \int \abs{y} \abs{x + y}^{p-1} \, d\mu
+    &\le \Bigl( \int \abs{y}^p \, d\mu \Bigr)^{1/p}
+      \Bigl( \int \bigl( \abs{x + y}^{p-1} \bigr)^{\frac{p}{p-1}} \, d\mu
+      \Bigr)^{(p-1)/p} .
+  \end{align*}
+  So
+  \begin{align*}
+    \norm{X + Y}_p^p
+    &\le \biggl( \Bigl( \int \abs{x}^p \, d\mu \Bigr)^{1/p}
+      + \Bigl( \int \abs{y}^p \, d\mu \Bigr)^{1/p} \biggr)
+      \Bigl( \int \abs{x + y}^p \, d\mu \Bigr)^{(p-1)/p} \\
+    &= \Bigl( \bigl( \E[\abs{X}^p] \bigr)^{1/p}
+      + \bigl( \E[\abs{Y}^p] \bigr)^{1/p} \Bigr)
+      \Bigl( \bigl( \E[\abs{X + Y}^p] \bigr)^{1/p} \Bigr)^{p-1}
+    = \bigl( \norm{X}_p + \norm{Y}_p \bigr) \norm{X + Y}_p^{p-1} .
+  \end{align*}
+  \added{If $\norm{X + Y}_p = 0$ there is nothing to prove; otherwise, dividing
+  both sides by the finite positive number $\norm{X + Y}_p^{p-1}$ gives}
+  $\norm{X + Y}_p \le \norm{X}_p + \norm{Y}_p$.
+\end{proof}
+
+With Minkowski's inequality in hand, the next lecture proves
+\cref{L02:thm:vectors-to-matrices}, shows that CountSketch has the JL moment
+property, and so completes the proof of \cref{L02:lem:matrix-product}
+(\cref{chap:L03}).
